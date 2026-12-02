@@ -162,7 +162,7 @@ void AddStdFiles(dynamic<string> &Files, u32 Flags, interp_string Internals)
 		Files.Push(STR_LIT("req.rv"));
 	}
 
-	if(Internals.Data == NULL)
+	if(Internals.Count == 0)
 	{
 		Files.Push(STR_LIT("internal.rv"));
 	}
@@ -383,7 +383,8 @@ main(int ArgCount, char *Args[])
 
 				auto [TargetName, Info_] = Tuple;
 				compile_info *Info = &Info_;
-				LogCompilerError("Building target: %.*s\n", (int)TargetName.Size, TargetName.Data);
+				if (MinLevel == LOG_DEBUG)
+					LogCompilerError("Building target: %.*s\n", (int)TargetName.Size, TargetName.Data);
 
 				AddLookupPath(STR_LIT("."));
 				AddLookupPath(StdLibDir);

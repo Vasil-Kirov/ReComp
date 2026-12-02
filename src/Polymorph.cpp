@@ -4,20 +4,29 @@
 #include "Parser.h"
 #include "Memory.h"
 
-string GetGenericName(const type *T)
+u32 ResolveByName(u32 TypeIdx,  dict<u32> DefinedGenerics)
 {
-	switch(T->Kind)
+	slice<u32> GenericIdxs = GetGenericPart(TypeIdx, TypeIdx);
+	array<u32> Resolves{GenericIdxs.Count};
+	int At = 0;
+	for (auto GenericIdx : GenericIdxs)
 	{
-		case TypeKind_Generic:
+		const type *G = GetTypeRaw(GenericIdx);
+		string Name = GetGenericName(G);
+		if(DefinedGenerics.Contains(Name))
 		{
-			return T->Generic.Name;
-		} break;
-		case TypeKind_Struct:
+			u32 Resolved = DefinedGenerics[Name];
+			Resolves[At++] = Resolved;
+		}
+		else
 		{
-			return T->Struct.Name;
-		} break;
-		default: unreachable;
+			Resolves[At++] = GenericIdx;
+		}
 	}
+
+	u32 Result = ToNonGeneric(TypeIdx, SliceFromArray(Resolves), 0);
+	Resolves.Free();
+	return Result;
 }
 
 u32 FunctionTypeGetNonGeneric(const type *Old, dict<u32> DefinedGenerics)
@@ -31,15 +40,8 @@ u32 FunctionTypeGetNonGeneric(const type *Old, dict<u32> DefinedGenerics)
 	{
 		u32 TypeIdx = Old->Function.Args[ArgI];
 		const type *T = GetTypeRaw(TypeIdx);
-		if(IsGeneric(T))
-		{
-			string Name = GetGenericName(GetTypeRaw(GetGenericPart(TypeIdx, TypeIdx)));
-			if(DefinedGenerics.Contains(Name))
-			{
-				u32 Resolved = DefinedGenerics[Name];
-				TypeIdx = ToNonGeneric(TypeIdx, Resolved);
-			}
-		}
+		if (IsGeneric(T))
+			TypeIdx = ResolveByName(TypeIdx, DefinedGenerics);
 		NewFT->Function.Args[ArgI] = TypeIdx;
 	}
 
@@ -49,16 +51,7 @@ u32 FunctionTypeGetNonGeneric(const type *Old, dict<u32> DefinedGenerics)
 	{
 		if(IsGeneric(*it))
 		{
-			string Name = GetGenericName(GetTypeRaw(GetGenericPart(*it, *it)));
-			if(DefinedGenerics.Contains(Name))
-			{
-				u32 Resolved = DefinedGenerics[Name];
-				Returns[At++] = ToNonGeneric(*it, Resolved);
-			}
-			else
-			{
-				Returns[At++] = *it;
-			}
+			Returns[At++] = ResolveByName(*it, DefinedGenerics);
 		}
 		else
 		{
@@ -80,28 +73,34 @@ u32 PolymorphGenericStruct(const error_info *err_i, const type *PassedStruct, co
 		struct_generic_argument Arg = *it;
 		if(IsGeneric(it->DefinedAs))
 		{
-			u32 GenericIdx = GetGenericPart(it->DefinedAs, it->DefinedAs);
-			const type *Gen = GetTypeRaw(GenericIdx);
-			string Name = GetGenericName(Gen);
-			u32 *DefinedPtr = DefinedGenerics.GetUnstablePtr(Name);
-			if(DefinedPtr == NULL)
+			slice<u32> GenericIdxs = GetGenericPart(it->DefinedAs, it->DefinedAs);
+			array<u32> Resolves{GenericIdxs.Count};
+			int At = 0;
+			for(auto GenericIdx : GenericIdxs)
 			{
-				if(!IsGeneric(GetType(ArgTypeIdx)))
-					return ArgTypeIdx;
-				// @Note: probably reachable
-				if(PassedStruct)
+				const type *Gen = GetTypeRaw(GenericIdx);
+				string Name = GetGenericName(Gen);
+				u32 *DefinedPtr = DefinedGenerics.GetUnstablePtr(Name);
+				if(DefinedPtr == NULL)
 				{
-					RaiseError(false, *err_i, "Parameter type is an unresolved polymorphic type");
-					return Basic_error;
+					if(!IsGeneric(GetType(ArgTypeIdx)))
+						return ArgTypeIdx;
+					// @Note: probably reachable
+					if(PassedStruct)
+					{
+						RaiseError(false, *err_i, "Parameter type is an unresolved polymorphic type");
+						return Basic_error;
+					}
+					else
+					{
+						RaiseError(false, *err_i, "Return type is an unresolved polymorphic type");
+						return Basic_error;
+					}
 				}
-				else
-				{
-					RaiseError(false, *err_i, "Return type is an unresolved polymorphic type");
-					return Basic_error;
-				}
+				Resolves[At++] = *DefinedPtr;
 			}
-			u32 Defined = *DefinedPtr;
-			Arg.DefinedAs = ToNonGeneric(it->DefinedAs, Defined);
+			Arg.DefinedAs = ToNonGeneric(it->DefinedAs, SliceFromArray(Resolves), 0);
+			Resolves.Free();
 		}
 		else if(it->DefinedAs == INVALID_TYPE)
 		{
@@ -149,9 +148,6 @@ u32 GenericFunctionPolymorphSignature(checker *Checker, dict<u32> &DefinedGeneri
 		}
 		else if(IsGeneric(T))
 		{
-			u32 GenericIdx = GetGenericPart(ArgTypeIdx, ArgTypeIdx);
-			const type *GenT = GetTypeRaw(GenericIdx);
-			Assert(IsGeneric(GenT));
 			if(Arg.IsAutoDefineGeneric)
 			{
 				u32 ExprTypeIdx = Call->Call.ArgTypes[ArgI];
@@ -161,42 +157,58 @@ u32 GenericFunctionPolymorphSignature(checker *Checker, dict<u32> &DefinedGeneri
 					FillUntypedStack(Checker, ExprTypeIdx);
 				}
 
-				if(GenT->Kind == TypeKind_Struct)
+				auto GenericIdxs = GetGenericPart(ArgTypeIdx, ArgTypeIdx);
+				auto DefinedIdxs = GetGenericPart(ExprTypeIdx, ArgTypeIdx);
+				Assert(GenericIdxs.Count == DefinedIdxs.Count);
+				ForArray(Idx, GenericIdxs)
 				{
-					u32 GenPart = GetGenericPart(ExprTypeIdx, ArgTypeIdx);
-					if(GenPart == Basic_error)
+					if (!IsGenericAtIdxAutoDefine(Arg.TypeNode, Idx))
+						continue;
+
+					auto GenericIdx = GenericIdxs[Idx];
+					auto DefineIdx  = DefinedIdxs[Idx];
+					const type *GenT = GetTypeRaw(GenericIdx);
+					Assert(IsGeneric(GenT));
+					if(DefineIdx == Basic_error)
 					{
 						RaiseError(false, *Call->Call.Args[ArgI]->ErrorInfo, "Couldn't resolve generic parameter from this argument");
 						return Basic_error;
 					}
-					const type *Defined = GetType(GenPart);
-					Assert(Defined->Kind == TypeKind_Struct);
-					ForArray(Idx, GenT->Struct.GenericArguments)
+
+					if(GenT->Kind == TypeKind_Struct)
 					{
-						auto it = GenT->Struct.GenericArguments[Idx];
-						if(!it.IsAutoDefine)
-							continue;
+						const type *Defined = GetType(DefineIdx);
+						Assert(Defined->Kind == TypeKind_Struct);
+						ForArray(Idx, GenT->Struct.GenericArguments)
+						{
+							auto it = GenT->Struct.GenericArguments[Idx];
+							if(!it.IsAutoDefine)
+								continue;
 
-
-						string Name = GetGenericName(GetTypeRaw(GetGenericPart(it.DefinedAs, it.DefinedAs)));
-						if(!DefinedGenerics.Add(Name, Defined->Struct.GenericArguments[Idx].DefinedAs))
+							auto Definitions = GetGenericPart(it.DefinedAs, it.DefinedAs);
+							for (auto Def : Definitions)
+							{
+								string Name = GetGenericName(GetTypeRaw(Def));
+								if(!DefinedGenerics.Add(Name, Defined->Struct.GenericArguments[Idx].DefinedAs))
+								{
+									// @Note: Unreachable?
+									RaiseError(false, *FnNode->Fn.Args[ArgI]->ErrorInfo,
+											"Redefined polymorphic type %s", Name.Data);
+									return Basic_error;
+								}
+							}
+						}
+					}
+					else
+					{
+						string Name = GetGenericName(GenT);
+						if(!DefinedGenerics.Add(Name, DefineIdx))
 						{
 							// @Note: Unreachable?
 							RaiseError(false, *FnNode->Fn.Args[ArgI]->ErrorInfo,
-									"Redefined polymorphic type %s", Arg.Name->Data);
+									"Redefined polymorphic type %s", Name.Data);
 							return Basic_error;
 						}
-					}
-				}
-				else
-				{
-					u32 DefineType = GetGenericPart(ExprTypeIdx, ArgTypeIdx);
-					if(!DefinedGenerics.Add(GetGenericName(GenT), DefineType))
-					{
-						// @Note: Unreachable?
-						RaiseError(false, *FnNode->Fn.Args[ArgI]->ErrorInfo,
-								"Redefined polymorphic type %s", Arg.Name->Data);
-						return Basic_error;
 					}
 				}
 			}
@@ -213,41 +225,10 @@ u32 GenericFunctionPolymorphSignature(checker *Checker, dict<u32> &DefinedGeneri
 		const type *T = GetTypeRaw(ArgTypeIdx);
 		if(IsGeneric(T))
 		{
-			u32 GenericIdx = GetGenericPart(ArgTypeIdx, ArgTypeIdx);
-			const type *Gen = GetTypeRaw(GenericIdx);
-			u32 AsDefined = INVALID_TYPE;
-			if(Gen->Kind == TypeKind_Struct)
-			{
-				const type *PassedStruct = GetType(GetGenericPart(Call->Call.ArgTypes[ArgI], ArgTypeIdx));
-				AsDefined = PolymorphGenericStruct(err_i, PassedStruct, Gen, DefinedGenerics, ArgTypeIdx);
-				if(AsDefined == Basic_error)
-					return Basic_error;
-				if(AsDefined != ArgTypeIdx)
-					AsDefined = ToNonGeneric(ArgTypeIdx, AsDefined);
-			}
-			else
-			{
-				string Name = GetGenericName(Gen);
-				u32 *DefinedPtr = DefinedGenerics.GetUnstablePtr(Name);
-				if(DefinedPtr == NULL)
-				{
-					if(!IsGeneric(GetType(ArgTypeIdx)))
-					{
-						AsDefined = ArgTypeIdx;
-					}
-					else
-					{
-						// @Note: probably reachable
-						RaiseError(false, *err_i, "Parameter type is an unresolved polymorphic type");
-						return Basic_error;
-					}
-				}
-				else
-				{
-					u32 Defined = *DefinedPtr;
-					AsDefined = ToNonGeneric(ArgTypeIdx, Defined);
-				}
-			}
+			u32 Passed = Call->Call.ArgTypes[ArgI];
+			u32 AsDefined = ResolveGeneric(T, ArgTypeIdx, Passed, DefinedGenerics, err_i);
+			if (AsDefined == Basic_error)
+				return Basic_error;
 			TypeCheckAndPromote(Checker, err_i, AsDefined, Call->Call.ArgTypes[ArgI], NULL,
 					&Call->Call.Args.Data[ArgI], "Polymorphic argument resolves to type %s but expression is of incompatible type %s");
 		}
@@ -258,21 +239,24 @@ u32 GenericFunctionPolymorphSignature(checker *Checker, dict<u32> &DefinedGeneri
 		if(IsGeneric(*it))
 		{
 			auto err_i = Call->ErrorInfo;
-			u32 GenericIdx = GetGenericPart(*it, *it);
-			const type *GenT = GetTypeRaw(GenericIdx);
-			if(GenT->Kind == TypeKind_Struct)
+			slice<u32> GenericIdxs = GetGenericPart(*it, *it);
+			for (auto GenericIdx : GenericIdxs)
 			{
-				PolymorphGenericStruct(err_i, nullptr, GenT, DefinedGenerics, *it);
-			}
-			else
-			{
-				string Name = GetGenericName(GenT);
-				u32 *DefinedPtr = DefinedGenerics.GetUnstablePtr(Name);
-				if(DefinedPtr == NULL)
+				const type *GenT = GetTypeRaw(GenericIdx);
+				if(GenT->Kind == TypeKind_Struct)
 				{
-					// @Note: probably reachable
-					RaiseError(false, *err_i, "return of function is an unresolved polymorphic type");
-					return Basic_error;
+					PolymorphGenericStruct(err_i, nullptr, GenT, DefinedGenerics, *it);
+				}
+				else
+				{
+					string Name = GetGenericName(GenT);
+					u32 *DefinedPtr = DefinedGenerics.GetUnstablePtr(Name);
+					if(DefinedPtr == NULL)
+					{
+						// @Note: probably reachable
+						RaiseError(false, *err_i, "return of function is an unresolved polymorphic type");
+						return Basic_error;
+					}
 				}
 			}
 		}
@@ -397,35 +381,43 @@ u32 ResolveGenericStruct(const type *StructT, slice<struct_generic_argument> Gen
 		auto m = StructT->Struct.Members[Idx];
 		if(IsGeneric(m.Type))
 		{
-			const type *G = GetTypeRaw(GetGenericPart(m.Type, m.Type));
-			if(G->Kind == TypeKind_Struct)
+			auto GenericIdxs = GetGenericPart(m.Type, m.Type);
+			array<u32> Resolves{GenericIdxs.Count};
+			int At = 0;
+			for (auto GenericIdx : GenericIdxs)
 			{
-				u32 Resolved = ResolveGenericStruct(G, GenArgs, ParameterTypes);
-				m.Type = ToNonGeneric(m.Type, Resolved);
-			}
-			else
-			{
-				Assert(G->Kind == TypeKind_Generic);
-
-				u32 Resolved = INVALID_TYPE;
-				if(ParameterTypes && ParameterTypes->Contains(G->Generic.Name))
+				const type *G = GetTypeRaw(GenericIdx);
+				if(G->Kind == TypeKind_Struct)
 				{
-					Resolved = ParameterTypes->operator[](G->Generic.Name);
+					u32 Resolved = ResolveGenericStruct(G, GenArgs, ParameterTypes);
+					Resolves[At++] = Resolved;
 				}
-				if(Resolved == INVALID_TYPE)
+				else
 				{
-					For(GenArgs)
+					Assert(G->Kind == TypeKind_Generic);
+
+					u32 Resolved = INVALID_TYPE;
+					if(ParameterTypes && ParameterTypes->Contains(G->Generic.Name))
 					{
-						if(it->Name == G->Generic.Name)
+						Resolved = ParameterTypes->operator[](G->Generic.Name);
+					}
+					if(Resolved == INVALID_TYPE)
+					{
+						For(GenArgs)
 						{
-							Resolved = it->DefinedAs;
-							break;
+							if(it->Name == G->Generic.Name)
+							{
+								Resolved = it->DefinedAs;
+								break;
+							}
 						}
 					}
+					Assert(Resolved != INVALID_TYPE);
+					Resolves[At++] = Resolved;
 				}
-				Assert(Resolved != INVALID_TYPE);
-				m.Type = ToNonGeneric(m.Type, Resolved);
 			}
+			m.Type = ToNonGeneric(m.Type, SliceFromArray(Resolves), 0);
+			Resolves.Free();
 		}
 		Members[Idx] = m;
 	}

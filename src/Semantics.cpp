@@ -562,6 +562,7 @@ u32 GetTypeFromTypeNode(checker *Checker, node *TypeNode, b32 Error, b32 *OutAut
 		case AST_ID:
 		{
 			const string *Name = TypeNode->ID.Name;
+
 			u32 Type = FindType(Checker, Name);
 			if(Type == Basic_error)
 				Type = FindTypeNoNamespaceImport(Checker, Name);
@@ -675,7 +676,7 @@ u32 GetTypeFromTypeNode(checker *Checker, node *TypeNode, b32 Error, b32 *OutAut
 		} break;
 		case AST_FN:
 		{
-			return CreateFunctionType(Checker, TypeNode, Error);
+			return CreateFunctionType(Checker, TypeNode, Error, OutAutoDef);
 		} break;
 		case AST_SELECTOR:
 		{
@@ -1021,10 +1022,18 @@ private:
 
 static GlobalGuard<map_int<dict<node*>>> g_SelfFunctions {};
 
-u32 CreateFunctionType(checker *Checker, node *FnNode, bool Error)
+u32 CreateFunctionType(checker *Checker, node *FnNode, bool Error, b32 *OutAutoDef)
 {
+	bool IsInFn = false;
+	scope *CurrScope = Checker->Scope.TryPeek();
+	if (CurrScope && CurrScope->ScopeNode->Type == AST_FN)
+		IsInFn = true;
 	scope *FnScope = AllocScope(FnNode, Checker->Scope.TryPeek());
 	scope_guard Scope{Checker, FnScope};
+	if (IsInFn && FnNode->Fn.Body.Count == 0) {
+		Checker->Scope.Pop();
+		Scope.Release();
+	}
 
 	FnNode->Fn.FnModule = Checker->Module;
 
@@ -1101,7 +1110,7 @@ u32 CreateFunctionType(checker *Checker, node *FnNode, bool Error)
 	bool NeedToAddGeneric = false;
 	for(int I = 0; I < Function.ArgCount; ++I)
 	{
-		u32 T = GetTypeFromTypeNode(Checker, FnNode->Fn.Args[I]->Var.TypeNode, false);
+		u32 T = GetTypeFromTypeNode(Checker, FnNode->Fn.Args[I]->Var.TypeNode, false, OutAutoDef);
 		if(T == Basic_error)
 		{
 			NeedToAddGeneric = true;
@@ -1112,7 +1121,7 @@ u32 CreateFunctionType(checker *Checker, node *FnNode, bool Error)
 	{
 		For(FnNode->Fn.ReturnTypes)
 		{
-			u32 T = GetTypeFromTypeNode(Checker, *it, false);
+			u32 T = GetTypeFromTypeNode(Checker, *it, false, OutAutoDef);
 			if(T == Basic_error)
 			{
 				NeedToAddGeneric = true;
@@ -1122,7 +1131,6 @@ u32 CreateFunctionType(checker *Checker, node *FnNode, bool Error)
 	}
 	ErrorOnFoundGeneric = ErrOnGenSave; // @Note: Probably can just set it to false? eh  Vasko - 23/06/2026
 
-	int AddedGenerics = 0;
 	for(int I = 0; I < Function.ArgCount; ++I)
 	{
 		b32 IsAutoDefine = false;
@@ -1131,8 +1139,10 @@ u32 CreateFunctionType(checker *Checker, node *FnNode, bool Error)
 		if(Function.Args[I] == Basic_error)
 			return Basic_error;
 
-		if(IsAutoDefine)
-			AddedGenerics++;
+		if(IsAutoDefine) {
+			if (OutAutoDef)
+				*OutAutoDef = true;
+		}
 
 		FnNode->Fn.Args[I]->Var.IsAutoDefineGeneric = IsAutoDefine;
 		const type *T = GetType(Function.Args[I]);
@@ -1143,7 +1153,6 @@ u32 CreateFunctionType(checker *Checker, node *FnNode, bool Error)
 			if(NeedToAddGeneric)
 			{
 				MakeGeneric(FnScope, *FnNode->Fn.Args[I]->Var.Name);
-				AddedGenerics++;
 			}
 		}
 		else if(IsGeneric(T))
@@ -1158,7 +1167,12 @@ u32 CreateFunctionType(checker *Checker, node *FnNode, bool Error)
 		array<u32> Returns = array<u32>(FnNode->Fn.ReturnTypes.Count);
 		ForArray(Idx, FnNode->Fn.ReturnTypes)
 		{
-			Returns[Idx] = GetTypeFromTypeNode(Checker, FnNode->Fn.ReturnTypes[Idx], Error);
+			Returns[Idx] = GetTypeFromTypeNode(Checker, FnNode->Fn.ReturnTypes[Idx], Error, OutAutoDef);
+			if (IsGeneric(Returns[Idx]))
+			{
+				FnNode->Fn.Flags |= SymbolFlag_Generic;
+				Function.Flags |= SymbolFlag_Generic;
+			}
 			if(Returns[Idx] == Basic_error)
 				return Basic_error;
 		}
@@ -1198,16 +1212,6 @@ u32 CreateFunctionType(checker *Checker, node *FnNode, bool Error)
 			RaiseError(false, *FnNode->ErrorInfo, "Function marked with #self needs to have an argument of type pointer as its first argument.");
 			return Basic_error;
 		}
-	}
-
-	if(NeedToAddGeneric && AddedGenerics > 1)
-	{
-		// @TODO: fix this, need to change GetGenericPart to return a slice,
-		// and resolve generic code
-		// Vasko - 06/24/2026
-		if(Error)
-			RaiseError(false, *FnNode->ErrorInfo, "Function cannot have multiple generics");
-		return Basic_error;
 	}
 
 	Function.DefaultValues = GetDefaultValues(Checker, FnNode->Fn.Args, Function.Args);
@@ -5609,66 +5613,6 @@ string MakeNonGenericName(string GenericName)
 	}
 
 	return MakeString(Builder);
-}
-
-string *MakeGenericName(checker *Checker, string BaseName, u32 FnTypeNonGeneric, u32 FnTypeGeneric, node *ErrorNode, slice<node *>Arguments)
-{
-	const type *FG = GetType(FnTypeGeneric);
-	const type *T = GetType(FnTypeNonGeneric);
-	string_builder Builder = MakeBuilder();
-	Builder += BaseName;
-	Builder += ':';
-	Builder += '(';
-	for(int i = 0; i < T->Function.ArgCount; ++i)
-	{
-		if(i != 0)
-			Builder += ',';
-
-		b32 DontPrint = false;
-		if(IsGeneric(FG->Function.Args[i]))
-		{
-			u32 ResolvedGenericID = GetGenericPart(T->Function.Args[i], FG->Function.Args[i]);
-			if(ResolvedGenericID == Basic_error)
-			{
-				// @NOTE: I think this is checked earilier but just to be sure
-				RaiseError(false, *ErrorNode->ErrorInfo, "Invalid type for generic declaration");
-				continue;
-			}
-			const type *RG = GetType(ResolvedGenericID);
-			if(RG->Kind == TypeKind_Struct)
-			{
-				DontPrint = true;
-				Builder += GetTypeNameAsString(RG);
-				Builder += " {";
-				ForArray(Idx, RG->Struct.Members)
-				{
-					if(Idx != 0)
-						Builder += ',';
-					Builder += GetTypeNameAsString(RG->Struct.Members[Idx].Type);
-				}
-				Builder += "}";
-			}
-		}
-		else if(HasBasicFlag(GetType(FG->Function.Args[i]), BasicFlag_TypeID))
-		{
-			DontPrint = true;
-			u32 T = GetTypeFromTypeNode(Checker, Arguments[i]);
-			Builder += GetTypeNameAsString(T);
-		}
-
-		if(!DontPrint)
-			Builder += GetTypeNameAsString(T->Function.Args[i]);
-	}
-	Builder += ')';
-	if(T->Function.Returns.Count == 0)
-		Builder += "->void";
-	else
-	{
-		Builder += "->";
-		Builder += GetTypeNameAsString(ReturnsToType(T->Function.Returns));
-	}
-	string Result = MakeString(Builder);
-	return DupeType(Result, string);
 }
 
 b32 IsFunctionCorrectProfileCallback(const type *T)

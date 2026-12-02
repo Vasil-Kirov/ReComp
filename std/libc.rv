@@ -15,6 +15,7 @@ SIGABRT_COMPAT  :c_int: 6;   // SIGABRT compatible with other platforms, same as
 
 _crt_signal_t :type: fn(c_int);
 
+exit :: fn (code: int) #foreign #no_return;
 printf :: fn(fmt: *u8, args: ...) -> i32 #foreign;
 system :: fn(cmd: *u8) -> i32 #foreign;
 malloc :: fn(size: int) -> ?* #foreign;

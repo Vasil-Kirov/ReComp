@@ -1772,8 +1772,81 @@ b32 IsPassInAsIntType(const type *Type)
 	}
 }
 
-u32 ToNonGeneric(u32 TypeID, u32 Resolve)
+string GetGenericName(const type *T)
 {
+	switch(T->Kind)
+	{
+		case TypeKind_Generic:
+		{
+			return T->Generic.Name;
+		} break;
+		case TypeKind_Struct:
+		{
+			return T->Struct.Name;
+		} break;
+		default: unreachable;
+	}
+}
+
+u32 PolymorphGenericStruct(const error_info *err_i, const type *PassedStruct, const type *Gen, dict<u32> &DefinedGenerics, u32 ArgTypeIdx);
+u32 ResolveGeneric(const type *GenericT, u32 ArgTypeIdx /* GenericT idx */, u32 Passed, dict<u32> &DefinedGenerics, const error_info *err_i)
+{
+	auto GenericIdxs = GetGenericPart(ArgTypeIdx, ArgTypeIdx);
+	auto PassedIdxs  = GetGenericPart(Passed,     ArgTypeIdx);
+	Assert(GenericIdxs.Count == PassedIdxs.Count);
+	dynamic<u32> Resolved = {};
+	ForArray(Idx, GenericIdxs)
+	{
+		u32 GenericIdx = GenericIdxs[Idx];
+		u32 PassedIdx  = PassedIdxs[Idx];
+		const type *Gen = GetTypeRaw(GenericIdx);
+		u32 AsDefined = INVALID_TYPE;
+		if(Gen->Kind == TypeKind_Struct)
+		{
+			const type *PassedStruct = GetType(PassedIdx);
+			AsDefined = PolymorphGenericStruct(err_i, PassedStruct, Gen, DefinedGenerics, GenericIdx);
+			if(AsDefined == Basic_error)
+				return Basic_error;
+
+			Resolved.Push(AsDefined);
+			//if(AsDefined != GenericIdx)
+			//AsDefined = ToNonGeneric(GenericIdx, AsDefined);
+		}
+		else
+		{
+			string Name = GetGenericName(Gen);
+			u32 *DefinedPtr = DefinedGenerics.GetUnstablePtr(Name);
+			if(DefinedPtr == NULL)
+			{
+				if(!IsGeneric(GetType(GenericIdx)))
+				{
+					AsDefined = GenericIdx;
+				}
+				else
+				{
+					// @Note: probably reachable
+					RaiseError(false, *err_i, "Parameter type is an unresolved polymorphic type");
+					return Basic_error;
+				}
+			}
+			else
+			{
+				u32 Defined = *DefinedPtr;
+				AsDefined = Defined;
+				//AsDefined = ToNonGeneric(GenericIdx, Defined);
+			}
+			Resolved.Push(AsDefined);
+		}
+	}
+	u32 AsDefined = ToNonGeneric(ArgTypeIdx, SliceFromArray(Resolved), 0);
+	return AsDefined;
+}
+
+u32 ToNonGeneric(u32 TypeID, slice<u32> Resolve, int AtIdx)
+{
+	if (AtIdx >= Resolve.Count)
+		return Basic_error; // @Note: Maybe return TypeID? Vasko - 02/12/2026
+
 	const type *Type = GetTypeRaw(TypeID);
 	u32 Result = TypeID;
 	switch(Type->Kind)
@@ -1782,13 +1855,13 @@ u32 ToNonGeneric(u32 TypeID, u32 Resolve)
 		case TypeKind_Vector:
 		case TypeKind_Basic:
 		{
-			Result = Resolve;
+			Result = Resolve[AtIdx];
 		} break;
 		case TypeKind_Pointer:
 		{
 			if(Type->Pointer.Pointed == INVALID_TYPE)
 				break;
-			u32 Pointed = ToNonGeneric(Type->Pointer.Pointed, Resolve);
+			u32 Pointed = ToNonGeneric(Type->Pointer.Pointed, Resolve, AtIdx);
 			if(Pointed != Type->Pointer.Pointed)
 			{
 				Result = GetPointerTo(Pointed, Type->Pointer.Flags);
@@ -1796,7 +1869,7 @@ u32 ToNonGeneric(u32 TypeID, u32 Resolve)
 		} break;
 		case TypeKind_Array:
 		{
-			u32 AT = ToNonGeneric(Type->Array.Type, Resolve);
+			u32 AT = ToNonGeneric(Type->Array.Type, Resolve, AtIdx);
 			if(AT != Type->Array.Type)
 			{
 				Result = GetArrayType(AT, Type->Array.MemberCount);
@@ -1804,7 +1877,7 @@ u32 ToNonGeneric(u32 TypeID, u32 Resolve)
 		} break;
 		case TypeKind_Slice:
 		{
-			u32 AT = ToNonGeneric(Type->Slice.Type, Resolve);
+			u32 AT = ToNonGeneric(Type->Slice.Type, Resolve, AtIdx);
 			if(AT != Type->Slice.Type)
 			{
 				Result = GetSliceType(AT);
@@ -1812,7 +1885,7 @@ u32 ToNonGeneric(u32 TypeID, u32 Resolve)
 		} break;
 		case TypeKind_Struct:
 		{
-			Result = Resolve;
+			Result = Resolve[AtIdx];
 		} break;
 		case TypeKind_Function:
 		{
@@ -1825,7 +1898,7 @@ u32 ToNonGeneric(u32 TypeID, u32 Resolve)
 			{
 				NArgs[i] = Type->Function.Args[i];
 				if(IsGeneric(NArgs[i]))
-					NArgs[i] = ToNonGeneric(NArgs[i], Resolve);
+					NArgs[i] = ToNonGeneric(NArgs[i], Resolve, AtIdx++);
 
 				if(NArgs[i] != Type->Function.Args[i])
 					NeedsNew = true;
@@ -1839,7 +1912,7 @@ u32 ToNonGeneric(u32 TypeID, u32 Resolve)
 				if(!IsGeneric(Returns[Idx]))
 					continue;
 
-				Returns[Idx] = ToNonGeneric(Returns[Idx], Resolve);
+				Returns[Idx] = ToNonGeneric(Returns[Idx], Resolve, AtIdx++);
 				if(Returns[Idx] != Type->Function.Returns[Idx])
 				{
 					NeedsNew = true;
@@ -1867,7 +1940,7 @@ u32 ToNonGeneric(u32 TypeID, u32 Resolve)
 		} break;
 		case TypeKind_Generic:
 		{
-			Result = Resolve;
+			Result = Resolve[AtIdx];
 		} break;
 		case TypeKind_Invalid: unreachable;
 	}
@@ -1882,13 +1955,13 @@ b32 IsGeneric(u32 Type)
 	return IsGeneric(GetTypeRaw(Type));
 }
 
-u32 GetGenericPart(u32 Resolved, u32 GenericID)
+slice<u32> GetGenericPart(u32 Resolved, u32 GenericID)
 {
-	u32 Result = Basic_error;
+	slice<u32> Result = {};
 	const type *T = GetType(Resolved);
 	const type *G = GetTypeRaw(GenericID);
 	if(G->Kind != TypeKind_Generic && T->Kind != G->Kind)
-		return Basic_error;
+		return SliceFromConst({(u32)Basic_error});
 
 	switch(G->Kind)
 	{
@@ -1912,38 +1985,85 @@ u32 GetGenericPart(u32 Resolved, u32 GenericID)
 		} break;
 		case TypeKind_Struct:
 		{
-			Result = Resolved;
+			Result = SliceFromConst({Resolved});
 		} break;
 		case TypeKind_Function:
 		{
+			dynamic<u32> Generics = {};
 			uint ArgCount = G->Function.ArgCount;
 			for(int i = 0; i < ArgCount; ++i)
 			{
 				if(IsGeneric(G->Function.Args[i]))
 				{
-					Result = GetGenericPart(T->Function.Args[i], G->Function.Args[i]);
-					break;
-				}
-			}
-			if(Result == Basic_error)
-			{
-				ForArray(Idx, T->Function.Returns)
-				{
-					if(IsGeneric(G->Function.Returns[Idx]))
-					{
-						Result = GetGenericPart(T->Function.Returns[Idx], G->Function.Returns[Idx]);
-						break;
+					auto Slice = GetGenericPart(T->Function.Args[i], G->Function.Args[i]);
+					for (auto Item : Slice) {
+						Generics.Push(Item);
 					}
 				}
 			}
+			ForArray(Idx, T->Function.Returns)
+			{
+				if(IsGeneric(G->Function.Returns[Idx]))
+				{
+					auto Slice = GetGenericPart(T->Function.Returns[Idx], G->Function.Returns[Idx]);
+					for (auto Item : Slice) {
+						Generics.Push(Item);
+					}
+				}
+			}
+			Result = SliceFromArray(Generics);
 		} break;
 		case TypeKind_Generic:
 		{
-			Result = Resolved;
+			Result = SliceFromConst({Resolved});
 		} break;
 		case TypeKind_Invalid: unreachable;
 	}
 	return Result;
+}
+
+bool IsGenericAtIdxAutoDefine(node *TypeNode, int AtIdx, int CurrIdx)
+{
+	switch(TypeNode->Type)
+	{
+		case AST_ID:
+		{
+			return false;
+		} break;
+		default: return AtIdx == CurrIdx;
+		case AST_PTRTYPE:
+		{
+			return IsGenericAtIdxAutoDefine(TypeNode->PointerType.Pointed, AtIdx, CurrIdx);
+		} break;
+		case AST_ARRAYTYPE:
+		{
+			return IsGenericAtIdxAutoDefine(TypeNode->ArrayType.Type, AtIdx, CurrIdx);
+		} break;
+		case AST_FN:
+		{
+			for(auto Arg : TypeNode->Fn.Args)
+			{
+				bool ok = IsGenericAtIdxAutoDefine(Arg->Var.TypeNode, AtIdx, CurrIdx++);
+				if (ok)
+					return true;
+			}
+			for(auto Return : TypeNode->Fn.ReturnTypes)
+			{
+				bool ok = IsGenericAtIdxAutoDefine(Return, AtIdx, CurrIdx++);
+				if (ok)
+					return true;
+			}
+		} break;
+		case AST_GENERIC:
+		{
+			return AtIdx == CurrIdx;
+		} break;
+		case AST_UNARY:
+		{
+			return IsGenericAtIdxAutoDefine(TypeNode->Unary.Operand, AtIdx, CurrIdx);
+		} break;
+	}
+	return false;
 }
 
 b32 IsGeneric(const type *Type)

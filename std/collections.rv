@@ -102,8 +102,8 @@ free_queue :: fn(q: *Queue<$t>) {
 	capacity = 0;
 }
 
-map :: fn(l: []$T, f: fn(x: T) -> T, alloc: *mem.Allocator) -> []T {
-	arr, ok := mem.make_slice(T, l.count, alloc);
+map :: fn(l: []$T, f: fn(x: T) -> $V, alloc: *mem.Allocator) -> []V {
+	arr, ok := mem.make_slice(V, l.count, alloc);
 	if !ok
 		return .{};
 

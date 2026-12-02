@@ -1,6 +1,6 @@
 module image
 
-sdl :: #import "sdl.rv";
+sdl :: #import "vendor/sdl.rv";
 
 SDL_IMAGE_MAJOR_VERSION :: 3;
 SDL_IMAGE_MINOR_VERSION :: 3;

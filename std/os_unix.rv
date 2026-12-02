@@ -283,6 +283,14 @@ os_stream_fn :: fn(data: ?*void, op: io.StreamOp, p: []u8) -> (int, io.StreamErr
 			close(fd);
 			return 0, io.StreamError.Ok;
 		}
+		case .Size:
+		{
+			stat: statx;
+			if statx(fd, null, AT_EMPTY_PATH, STATX_SIZE, &stat) < 0 {
+				return 0, .Failed;
+			}
+			return stat.stx_size as int, .Ok;
+		}
 		case _:
 		{
 			return 0, io.StreamError.InvalidOp;
@@ -312,7 +320,7 @@ make_file_stream :: fn(name: string, flags: FileOpenFlags, *mem.Allocator) -> (i
 	}
 
 	fd := open(name, open_f, mode);
-	if fd == -1
+	if fd < 0
 		return io.Stream {func=os_stream_fn}, false;
 	return io.Stream { func = os_stream_fn, data = cast(*void, fd as uint) }, true;
 }

@@ -13,6 +13,7 @@
 #include "Globals.h"
 #include "DumpInfo.h"
 #include "PassAst.h"
+#include "Polymorph.h"
 #include <mutex>
 
 #if _WIN32
@@ -555,6 +556,7 @@ int AnalyzeFilesForSymbols(slice<file*> Files, string EntryModule, string EntryP
 		file *File = Files[Idx];
 		AnalyzeDefineStructs(File->Checker, SliceFromArray(File->Nodes));
 	}
+	ResolvePendingGenericStructs();
 	ForArray(Idx, Files)
 	{
 		file *File = Files[Idx];

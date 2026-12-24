@@ -3,6 +3,14 @@ module main
 _ :: #import "collections.rv";
 _ :: #import mem;
 
+Scope :: struct {
+	value: i32,
+}
+
+StackHolder :: struct {
+	stack: Stack<Scope>,
+}
+
 Node :: struct<T> {
 	left: ?*Node<T>,
 	right: ?*Node<T>,
@@ -51,5 +59,13 @@ main :: fn() -> i32 {
 	push(&s, 10);
 	push(&s, 20);
 	push(&s, 30);
+
+	scope_stack := StackHolder {
+		stack = make_stack(Scope),
+	};
+	push(&scope_stack.stack, Scope { value = 42 });
+	popped := unwrap(pop(&scope_stack.stack));
+	#assert popped.value == 42;
+
 	return sum - 65 - (unwrap(pop(&s)) - unwrap(pop(&s)) - dequeue(&q) - 5);
 }

@@ -4,6 +4,22 @@
 #include "Parser.h"
 #include "Memory.h"
 
+struct generic_type_mapping
+{
+	string Name;
+	u32 Type;
+};
+
+struct pending_generic_struct
+{
+	const type *Template;
+	u32 TypeIdx;
+	slice<struct_generic_argument> Arguments;
+	slice<generic_type_mapping> ParameterTypes;
+};
+
+dynamic<pending_generic_struct> PendingGenericStructs = {};
+
 u32 ResolveByName(u32 TypeIdx,  dict<u32> DefinedGenerics)
 {
 	slice<u32> GenericIdxs = GetGenericPart(TypeIdx, TypeIdx);
@@ -344,22 +360,8 @@ symbol *GenerateFunctionFromPolymorphicCall(checker *Checker, node *Call)
 	return NewSym;
 }
 
-u32 ResolveGenericStruct(const type *StructT, slice<struct_generic_argument> GenArgs, dict<u32> *ParameterTypes)
+void FillGenericStructInstance(u32 TypeIdx, const type *StructT, slice<struct_generic_argument> GenArgs, dict<u32> *ParameterTypes)
 {
-	Assert(StructT->Kind == TypeKind_Struct);
-
-	// @Note: not sure about doing this, could a generic struct ever have a name like Foo<T><B>?
-	// Vasko - 06/24/2026
-	string_builder B = {};
-	for(int i = 0; i < StructT->Struct.Name.Size && StructT->Struct.Name.Data[i] != '<'; ++i)
-	{
-		B += StructT->Struct.Name.Data[i];
-	}
-	string Name = GetGenericResolvedStructName(MakeString(B), GenArgs);
-	u32 Found = FindStructCanFail(Name);
-	if(Found != Basic_error)
-		return Found;
-
 	bool IsStillGeneric = false;
 	For(GenArgs)
 	{
@@ -368,12 +370,12 @@ u32 ResolveGenericStruct(const type *StructT, slice<struct_generic_argument> Gen
 	}
 
 	type *New = AllocType(TypeKind_Struct);
-	*New  = *StructT;
+	*New = *StructT;
+	New->Struct.Flags &= ~StructFlag_Opaque;
 	if(!IsStillGeneric)
 		New->Struct.Flags &= ~StructFlag_Generic;
-	New->Struct.Name = Name;
+	New->Struct.Name = GetTypeRaw(TypeIdx)->Struct.Name;
 	New->Struct.GenericArguments = GenArgs;
-	u32 ResT = AddTypeWithName(New, Name, false);
 
 	array<struct_member> Members(StructT->Struct.Members.Count);
 	ForArray(Idx, StructT->Struct.Members)
@@ -423,7 +425,80 @@ u32 ResolveGenericStruct(const type *StructT, slice<struct_generic_argument> Gen
 	}
 	New->Struct.Members = SliceFromArray(Members);
 
-	FillOpaqueStruct(ResT, *New);
+	FillOpaqueStruct(TypeIdx, *New);
+}
+
+void ResolvePendingGenericStructs()
+{
+	for(size_t Idx = 0; Idx < PendingGenericStructs.Count; ++Idx)
+	{
+		auto Pending = PendingGenericStructs[Idx];
+		if(Pending.Template->Kind != TypeKind_Struct)
+		{
+			ErrorOutType(Pending.TypeIdx);
+			continue;
+		}
+		Assert((Pending.Template->Struct.Flags & StructFlag_Opaque) == 0);
+
+		dict<u32> ParameterTypes{};
+		for(auto Mapping : Pending.ParameterTypes)
+			ParameterTypes.Add(Mapping.Name, Mapping.Type);
+
+		FillGenericStructInstance(Pending.TypeIdx, Pending.Template, Pending.Arguments,
+				Pending.ParameterTypes.Count ? &ParameterTypes : nullptr);
+	}
+	PendingGenericStructs.Clear();
+}
+
+u32 ResolveGenericStruct(const type *StructT, slice<struct_generic_argument> GenArgs, dict<u32> *ParameterTypes)
+{
+	Assert(StructT->Kind == TypeKind_Struct);
+
+	// @Note: not sure about doing this, could a generic struct ever have a name like Foo<T><B>?
+	// Vasko - 06/24/2026
+	string_builder B = {};
+	for(int i = 0; i < StructT->Struct.Name.Size && StructT->Struct.Name.Data[i] != '<'; ++i)
+	{
+		B += StructT->Struct.Name.Data[i];
+	}
+	string Name = GetGenericResolvedStructName(MakeString(B), GenArgs);
+	u32 Found = FindStructCanFail(Name);
+	if(Found != Basic_error)
+		return Found;
+
+	bool IsStillGeneric = false;
+	For(GenArgs)
+	{
+		if(IsGeneric(it->DefinedAs))
+			IsStillGeneric = true;
+	}
+
+	type *New = AllocType(TypeKind_Struct);
+	*New  = *StructT;
+	if(!IsStillGeneric)
+		New->Struct.Flags &= ~StructFlag_Generic;
+	New->Struct.Name = Name;
+	New->Struct.GenericArguments = GenArgs;
+	u32 ResT = AddTypeWithName(New, Name, false);
+
+	if(StructT->Struct.Flags & StructFlag_Opaque)
+	{
+		dynamic<generic_type_mapping> Mappings = {};
+		if(ParameterTypes)
+		{
+			for(auto [Name, Type] : *ParameterTypes)
+				Mappings.Push(generic_type_mapping{Name, Type});
+		}
+		PendingGenericStructs.Push(pending_generic_struct{
+			.Template = StructT,
+			.TypeIdx = ResT,
+			.Arguments = GenArgs,
+			.ParameterTypes = SliceFromArray(Mappings),
+		});
+		return ResT;
+	}
+
+	FillGenericStructInstance(ResT, StructT, GenArgs, ParameterTypes);
 	return ResT;
 }
 

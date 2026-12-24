@@ -1794,20 +1794,32 @@ u32 AnalyzeAtom(checker *Checker, node *Expr)
 			else
 			{
 				b32 FoundReturn = false;
+
+				Checker->Scope.Push(AllocScope(Expr, Checker->Scope.TryPeek()));
+				AnalyzeInnerBody(Checker, Expr->Or.Body);
+				Checker->Scope.Pop();
+
 				for(node *Node : Expr->Or.Body)
 				{
 					if(Node->Type == AST_RETURN || Node->Type == AST_YIELD) {
 						FoundReturn = true;
 						break;
 					}
+					if(Node->Type == AST_CALL) {
+						const type *T = GetType(Node->Call.Type);
+						if (T->Kind == TypeKind_Pointer)
+							T = GetType(T->Pointer.Pointed);
+						if (T->Kind == TypeKind_Function) {
+							if ((T->Function.Flags & SymbolFlag_NoReturn) != 0) {
+								FoundReturn = true;
+								break;
+							}
+						}
+					}
 				}
 				if (!FoundReturn) {
 					RaiseError(false, *Expr->ErrorInfo, "Missing yield or return in `or` expression block");
 				}
-
-				Checker->Scope.Push(AllocScope(Expr, Checker->Scope.TryPeek()));
-				AnalyzeInnerBody(Checker, Expr->Or.Body);
-				Checker->Scope.Pop();
 				if (Expr->Or.LastYieldNode && Expr->Or.ResultT != Basic_error) {
 					Expr->Or.ResultT = TypeCheckAndPromote(Checker, Expr->ErrorInfo, ExpectYieldT, Expr->Or.ResultT, nullptr, Expr->Or.LastYieldNode, "or expected a yield of type %s, but got type %s.");
 				}
@@ -4903,6 +4915,7 @@ void AnalyzeForModuleStructs(slice<node *>Nodes, module *Module)
 			type *New = AllocType(TypeKind_Struct);
 			New->Struct.Name = Name;
 			New->Struct.SubType = INVALID_TYPE;
+			New->Struct.Flags |= StructFlag_Opaque;
 			For(Node->StructDecl.Members)
 			{
 				Assert((*it)->Type == AST_VAR);

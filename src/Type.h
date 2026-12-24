@@ -91,6 +91,7 @@ enum struct_flags
 	StructFlag_Generic= BIT(1),
 	StructFlag_Union  = BIT(2),
 	StructFlag_FnReturn=BIT(3),
+	StructFlag_Opaque = BIT(4),
 };
 
 struct basic_type

@@ -966,6 +966,35 @@ void BuildSliceAssert(block_builder *Builder, node *Node, u32 From, u32 To, u32 
 	}
 }
 
+u32 BuildIRFromFileLocation(block_builder *Builder, string FileName_, int Line, int Char)
+{
+	u32 FLType = FindStruct(STR_LIT("base.FileLocation"));
+	u32 Alloc = PushInstruction(Builder, 
+			Instruction(OP_ALLOC, -1, FLType, Builder));
+	u32 FilePtr = PushInstruction(Builder, 
+			Instruction(OP_INDEX, Alloc, 0, FLType, Builder));
+	u32 LinePtr = PushInstruction(Builder, 
+			Instruction(OP_INDEX, Alloc, 1, FLType, Builder));
+	u32 ChrPtr = PushInstruction(Builder, 
+			Instruction(OP_INDEX, Alloc, 2, FLType, Builder));
+
+	string *FileName = DupeType(FileName_, string);
+	const_value *StringValue = NewType(const_value);
+	StringValue->Type = const_type::String;
+	StringValue->String.Data = FileName;
+	u32 FileNameString = PushInstruction(Builder, 
+			Instruction(OP_CONST, (u64)StringValue, Basic_string, Builder));
+	u32 LineInt = PushInt(Line, Builder);
+	u32 ChrInt = PushInt(Char, Builder);
+
+
+	PushInstruction(Builder, InstructionStore(FilePtr, FileNameString, Basic_string));
+	PushInstruction(Builder, InstructionStore(LinePtr, LineInt, Basic_int));
+	PushInstruction(Builder, InstructionStore(ChrPtr, ChrInt, Basic_int));
+
+	return Alloc;
+}
+
 u32 BuildIRFromAtom(block_builder *Builder, node *Node, b32 IsLHS)
 {
 	u32 Result = -1;
@@ -1083,6 +1112,9 @@ u32 BuildIRFromAtom(block_builder *Builder, node *Node, b32 IsLHS)
 					BuildIRFunctionLevel(Builder, n);
 				}
 				Builder->YieldReturn.Pop();
+				if (!Builder->CurrentBlock.HasTerminator) {
+					PushInstruction(Builder, Instruction(OP_JMP, OkBlock.ID, Basic_type, Builder));
+				}
 				Terminate(Builder, OkBlock);
 			}
 
@@ -1198,32 +1230,8 @@ u32 BuildIRFromAtom(block_builder *Builder, node *Node, b32 IsLHS)
 			{
 				ei = Builder->LastErrorInfo;
 			}
-			u32 FLType = FindStruct(STR_LIT("base.FileLocation"));
-			u32 Alloc = PushInstruction(Builder, 
-					Instruction(OP_ALLOC, -1, FLType, Builder));
-			u32 FilePtr = PushInstruction(Builder, 
-						Instruction(OP_INDEX, Alloc, 0, FLType, Builder));
-			u32 LinePtr = PushInstruction(Builder, 
-						Instruction(OP_INDEX, Alloc, 1, FLType, Builder));
-			u32 ChrPtr = PushInstruction(Builder, 
-						Instruction(OP_INDEX, Alloc, 2, FLType, Builder));
-
 			string FN = MakeString(ei->FileName);
-			string *FileName = DupeType(FN, string);
-			const_value *StringValue = NewType(const_value);
-			StringValue->Type = const_type::String;
-			StringValue->String.Data = FileName;
-			u32 FileNameString = PushInstruction(Builder, 
-					Instruction(OP_CONST, (u64)StringValue, Basic_string, Builder));
-			u32 LineInt = PushInt(ei->Range.StartLine, Builder);
-			u32 ChrInt = PushInt(ei->Range.StartChar, Builder);
-
-
-			PushInstruction(Builder, InstructionStore(FilePtr, FileNameString, Basic_string));
-			PushInstruction(Builder, InstructionStore(LinePtr, LineInt, Basic_int));
-			PushInstruction(Builder, InstructionStore(ChrPtr, ChrInt, Basic_int));
-
-			Result = Alloc;
+			Result = BuildIRFromFileLocation(Builder, FN, ei->Range.StartLine, ei->Range.StartChar);
 		} break;
 		case AST_IFX:
 		{
@@ -1694,7 +1702,14 @@ u32 BuildIRFromAtom(block_builder *Builder, node *Node, b32 IsLHS)
 					if(it->Idx == Idx) Default = *it;
 				}
 				Assert(Default.Default);
-				u32 Expr = BuildIRFromExpression(Builder, Default.Default);
+				node *DefaultNode = Default.Default;
+				u32 Expr = -1;
+				if (DefaultNode->Type == AST_FILE_LOCATION) {
+					auto e = Node->ErrorInfo;
+					Expr = BuildIRFromFileLocation(Builder, MakeString(e->FileName), e->Range.StartLine, e->Range.StartChar);
+				} else {
+					Expr = BuildIRFromExpression(Builder, DefaultNode);
+				}
 				Args.Push(Expr);
 			}
 

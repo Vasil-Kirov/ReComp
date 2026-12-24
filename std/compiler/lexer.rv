@@ -25,6 +25,7 @@ Lexer :: struct {
     end: *u8,
 	last_location: Location,
     location: Location,
+	keep_whitespace: bool,
 }
 
 Keyword :: struct {
@@ -40,6 +41,7 @@ State :: enum {
 	Number,
 	SpecialNumber,
 	Operator,
+	Whitespace,
 	// @TODO: comments and raw strings
 }
 
@@ -56,7 +58,7 @@ is_id_char :: fn(c: u8) -> bool {
 }
 
 start_token :: fn(type: TokenType, start_incl: *u8, start_location: Location) -> Token {
-	return .{ type = type, str = .{0, start_incl}, range = Range { start_location } };
+	return .{ type = type, str = .{1, start_incl}, range = Range { start_location } };
 }
 
 end_token :: fn(start: Token, end_excl: *u8, end_location: Location) -> Token {
@@ -67,7 +69,7 @@ end_token :: fn(start: Token, end_excl: *u8, end_location: Location) -> Token {
 }
 
 format_error :: fn(err: string, location: Location) -> string {
-	return io.sprint("% at %(%:%)", err, location.file, location.line, location.char);
+	return io.sprint("% at %(%:%)", err, location.file, location.line, location.chr);
 }
 
 lex_string :: fn(lexer: *Lexer, text: string, alloc: *Allocator, start: Location) -> ([]Token, string) {
@@ -92,7 +94,20 @@ lex_string :: fn(lexer: *Lexer, text: string, alloc: *Allocator, start: Location
 		switch state {
 			case .Default: {
 				if is_space(c) {
-
+					if lexer.keep_whitespace {
+						switch c {
+							case '\n': {
+								next = .Whitespace;
+								token = start_token(.Whitespace, at, location);
+							}
+							case '\t': {
+								next = .Whitespace;
+								token = start_token(.Whitespace, at, location);
+							}
+							case _: {
+							}
+						};
+					}
 				}
 				else if is_digit(c) || (c == '.' && is_digit(peek_char(lexer, 1))) {
 					next = if c == '0' then .SpecialNumber else .Number;
@@ -232,6 +247,13 @@ lex_string :: fn(lexer: *Lexer, text: string, alloc: *Allocator, start: Location
 					}
 				}
 			}
+			case .Whitespace: {
+				if c != token.str[0] {
+					finish_token = true;
+				} else {
+					//advance(lexer);
+				}
+			}
 		};
 
 		if finish_token {
@@ -271,7 +293,7 @@ add_keyword :: fn(lexer: *Lexer, word: string, type: TokenType) {
     array.add(&lexer.keywords, Keyword {id = word, type = type});
 }
 
-make_lexer :: fn(alloc: *Allocator) -> Lexer {
+make_lexer :: fn(alloc: *Allocator, keep_whitespace_tokens: bool = false) -> Lexer {
     empty_string := "";
 
     return Lexer {
@@ -280,6 +302,7 @@ make_lexer :: fn(alloc: *Allocator) -> Lexer {
 		start = empty_string.data,
         at = empty_string.data,
         end = empty_string.data,
+		keep_whitespace = keep_whitespace_tokens,
     };
 }
 
@@ -364,11 +387,11 @@ add_compiler_keywords :: fn(lexer: *Lexer) {
 
 #private 
 
-get_chars_at_line :: fn(start_limit: *u8, line_end: *u8) -> u16 {
+get_chars_at_line :: fn(start_limit: *u8, line_end: *u8) -> int {
 	#assert line_end[0] == '\n';
 
 	at := line_end-1;
-	count: u16 = 0;
+	count := 0;
 	for at >= start_limit && *at != '\n' {
 		count += 1;
 	}
@@ -386,10 +409,10 @@ rewind :: fn(lexer: *Lexer, num := 1) {
 	for i in num {
 		if scan[i] == '\n' {
 			lexer.location.line -= 1;
-			lexer.location.char = get_chars_at_line(lexer.start, scan);
+			lexer.location.chr = get_chars_at_line(lexer.start, scan);
 		}
 		else {
-			lexer.location.char -= 1;
+			lexer.location.chr -= 1;
 		}
 	}
 }
@@ -399,10 +422,10 @@ advance :: fn(lexer: *Lexer) -> u8 {
 		lexer.last_location = lexer.location;
         c := *lexer.at;
         if c == '\n' {
-            lexer.location.char = 1;
+            lexer.location.chr = 1;
             lexer.location.line += 1;
         } else {
-            lexer.location.char += 1;
+            lexer.location.chr += 1;
         }
 
         lexer.at += 1;
@@ -467,7 +490,7 @@ TokenType :: enum: i16 {
 	PlusEqual       = -19,
 	MinusEqual      = -20,
 	TimesEqual      = -21,
-	DevideEqual     = -22,
+	DivideEqual     = -22,
 	ModEqual        = -23,
 	ShiftLeftEqual  = -24,
 	ShiftRightEqual = -25,
@@ -529,5 +552,6 @@ TokenType :: enum: i16 {
 	Pack            = -91,
 	NoCheck         = -92,
 	Self            = -93,
+	Whitespace      = -94,
 }
 

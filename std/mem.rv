@@ -2,6 +2,7 @@ module mem
 #import os;
 
 #import "allocs/arena.rv";
+#import "allocs/track.rv";
 
 kb :: fn(b: int) -> int { return b << 10; }
 mb :: fn(b: int) -> int { return b << 20; }
@@ -25,8 +26,8 @@ temp_alloc := Allocator {
 }
 
 Allocator :: struct {
-	alloc: *fn(size: int, this: *Allocator) -> ?*,
-	free:  *fn(ptr: ?*, this: *Allocator),
+	alloc: *fn(size: int, this: *Allocator, fl := #file_location) -> ?*,
+	free:  *fn(ptr: ?*, this: *Allocator, fl := #file_location),
     data: ?*,
 }
 
@@ -50,9 +51,9 @@ dupe :: fn(data: []$T, alloc: *Allocator) -> ([]T, bool) {
 	return out, true;
 }
 
-make_slice :: fn (T: type, count: int, alloc: *Allocator) -> ([]T, bool) {
+make_slice :: fn (T: type, count: int, alloc: *Allocator, fl := #file_location) -> ([]T, bool) {
     res := []T{};
-    ptr := alloc.alloc(count * size_of T, alloc);
+    ptr := alloc.alloc(count * size_of T, alloc, fl);
 	if !ptr
 		return []T{}, false;
     #assert ptr;
@@ -61,8 +62,8 @@ make_slice :: fn (T: type, count: int, alloc: *Allocator) -> ([]T, bool) {
     return res, true;
 }
 
-make_type :: fn (T: type, alloc: *Allocator) -> ?*T {
-    return alloc.alloc(size_of T, alloc) as ?*T;
+make_type :: fn (T: type, alloc: *Allocator, fl := #file_location) -> ?*T {
+    return alloc.alloc(size_of T, alloc, fl) as ?*T;
 }
 
 destroy_slice :: fn(slice: *[]$T, alloc: *Allocator) {
@@ -70,7 +71,7 @@ destroy_slice :: fn(slice: *[]$T, alloc: *Allocator) {
 	slice.count = 0;
 }
 
-generic_alloc :: fn(size: int, *Allocator) -> ?* {
+generic_alloc :: fn(size: int, *Allocator, FileLocation) -> ?* {
     ptr, ok := os.alloc(size, .Reserve | .Commit, .Read | .Write);
 	if !ok
 		return null;
@@ -80,7 +81,7 @@ generic_alloc :: fn(size: int, *Allocator) -> ?* {
 	return ptr;
 }
 
-generic_free :: fn(ptr: *, *Allocator) {
+generic_free :: fn(ptr: *, *Allocator, FileLocation) {
     os.free(ptr);
 }
 
@@ -101,11 +102,11 @@ addr_align16 :: fn(addr: *) -> * {
 	return cast(*void, val);
 }
 
-no_alloc :: fn(int, *Allocator) -> ?* {
+no_alloc :: fn(int, *Allocator, FileLocation) -> ?* {
 	return null;
 }
 
-no_free :: fn(?*void, *Allocator) {
+no_free :: fn(?*void, *Allocator, FileLocation) {
 
 }
 

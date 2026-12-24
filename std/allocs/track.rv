@@ -1,0 +1,112 @@
+module mem;
+
+_ :: #import misc;
+
+TrackNode :: struct {
+	ptr: ?*void,
+	size: int,
+	from: FileLocation,
+	next: ?*TrackNode,
+}
+
+TrackContext :: struct {
+	internal_alloc: *Allocator,
+	head: ?*TrackNode,
+	tail: ?*TrackNode,
+}
+
+track_alloc :: fn(size: int, this: *Allocator, fl: FileLocation) -> ?* #nocheck {
+	data := this.data or {
+		return null;
+	};
+	ctx := cast(*TrackContext, data);
+	node := ctx.internal_alloc.alloc(size_of TrackNode, ctx.internal_alloc) or {
+		return null;
+	} as *TrackNode;
+	ptr := ctx.internal_alloc.alloc(size, ctx.internal_alloc) or {
+		ctx.internal_alloc.free(node, ctx.internal_alloc);
+		return null;
+	};
+
+	node.ptr = ptr;
+	node.size = size;
+	node.from = fl;
+	if !ctx.head {
+		ctx.head = node;
+		#assert ctx.tail == null;
+	}
+	if ctx.tail {
+		ctx.tail.next = node;
+	}
+	ctx.tail = node;
+
+	return ptr;
+	
+}
+
+track_free :: fn(ptr: ?*, this: *Allocator, FileLocation) #nocheck {
+	if ptr == null
+		return;
+	data := this.data or {
+		return;
+	};
+	ctx := cast(*TrackContext, data);
+	found := null as *TrackNode;
+	prev := null as *TrackNode;
+	node := ctx.head;
+	for node {
+		if node.ptr == ptr {
+			found = node;
+			break;
+		}
+		prev = node;
+		node = node.next;
+	}
+	if found && found == ctx.head {
+		ctx.head = ctx.head.next;
+	}
+	if found && found == ctx.tail {
+		ctx.tail = prev;
+	}
+	if prev {
+		prev.next = found.next;
+	}
+
+	ctx.internal_alloc.free(found, ctx.internal_alloc);
+	ctx.internal_alloc.free(ptr, ctx.internal_alloc);
+}
+
+make_tracking_alloc :: fn(alloc: *Allocator) -> (Allocator, bool) {
+	ctx := alloc.alloc(size_of TrackContext, alloc) or {
+		return .{no_alloc, no_free, null}, false;
+	} as *TrackContext;
+	ctx.internal_alloc = alloc;
+	ctx.head = null;
+	ctx.tail = null;
+	return Allocator {
+		alloc = track_alloc,
+		free = track_free,
+		data = ctx,
+	}, true;
+}
+
+track_alloc_print :: fn(this: *Allocator) #nocheck {
+	data := this.data or {
+		return;
+	};
+	ctx := cast(*TrackContext, data);
+	node := ctx.head;
+	size := 0;
+	for node {
+		size += node.size;
+		node = node.next;
+	}
+	println("Total size not freed: %\n", size);
+	node = ctx.head;
+	for node {
+		println("\t% (%) <- %(%:%)", node.ptr, node.size, node.from.file, node.from.line, node.from.chr);
+		node = node.next;
+	}
+
+}
+

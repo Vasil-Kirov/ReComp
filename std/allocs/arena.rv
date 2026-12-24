@@ -10,7 +10,8 @@ ArenaContext :: struct {
 	next: ?*ArenaContext,
 }
 
-arena_alloc :: fn(size: int, this: *Allocator) -> ?* #nocheck {
+arena_alloc :: fn(size: int, this: *Allocator, fl := #file_location) -> ?* #nocheck {
+	_ := fl;
 	if size == 0
 		return null;
 

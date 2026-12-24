@@ -116,6 +116,47 @@ to_f32 :: fn(str: string) -> f32 {
 	return v;
 }
 
+to_f64 :: fn(str: string) -> f64 {
+	if len(str) == 0
+		return 0;
+	pos := str.data;
+	is_neg := false;
+	if deref(pos) == '-' {
+		is_neg = true;
+		pos = advance(pos);
+	}
+
+	v: f64 = 0.0;
+	for pos < str.data + len(str) {
+		c := deref(pos);
+		if c == '.' {
+			pos = advance(pos);
+			break;
+		}
+
+        v *= 10;
+        
+        digit := c_to_digit(c) as f32;
+        v += digit;
+
+		pos = advance(pos);
+	}
+
+	mult: f64 = 0.1;
+	for pos < str.data + len(str) {
+		c := deref(pos);
+
+		val := c_to_digit(c) as f64;
+		v += val * mult;
+
+
+		pos = advance(pos);
+		mult *= 0.1;
+	}
+
+	return v;
+}
+
 create_builder :: fn (alloc: *mem.Allocator) -> Builder {
     return Builder {
         data = array.create(u8, alloc)
@@ -220,8 +261,13 @@ contains :: fn(s: string, other: string) -> bool {
 }
 
 strip :: fn(s: string, prefix: string) -> string {
-	if starts_with(s, prefix)
-		return s[prefix.count:];
+	s := s;
+	for len(s) > 0 && starts_with(s, prefix) {
+		s = s[prefix.count:];
+	}
+	for len(s) > 0 && ends_with(s, prefix) {
+		s = s[:len(s)-prefix.count];
+	}
 	return s;
 }
 

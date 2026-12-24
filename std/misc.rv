@@ -111,8 +111,10 @@ align_to :: fn(x: $T, align: T) -> T {
 }
 
 panic :: fn(err: string) #no_return {
-	s := os.make_std_stream();
-	io.write(&s, err as []u8);
+	if err {
+		s := os.make_std_stream();
+		io.write(&s, err as []u8);
+	}
 	os.abort();
 }
 

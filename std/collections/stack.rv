@@ -30,22 +30,24 @@ push :: fn(s: *Stack<$t>, elem: t) {
 	}
 }
 
-pop :: fn(s: *Stack<$t>) -> Optional<t> {
+pop :: fn(s: *Stack<$t>) -> (t, bool) {
 	using s;
 
 	if top > 0 {
 		top -= 1;
-		return wrap(data[top]);
+		return data[top], true;
 	}
-	return none(t);
+	nothing: t;
+	return nothing, false;
 }
 
-peek :: fn(s: *Stack<$t>) -> Optional<t> {
+peek :: fn(s: *Stack<$t>) -> (t, bool) {
 	using s;
 
 	if top > 0
-		return wrap(data[top-1]);
-	return none(t);
+		return data[top-1], true;
+	nothing: t;
+	return nothing, false;
 }
 
 free_stack :: fn(s: *Stack<$t>) {

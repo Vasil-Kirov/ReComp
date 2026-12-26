@@ -1822,7 +1822,7 @@ u32 AnalyzeAtom(checker *Checker, node *Expr)
 
 				for(node *Node : Expr->Or.Body)
 				{
-					if(Node->Type == AST_RETURN || Node->Type == AST_YIELD) {
+					if(Node->Type == AST_RETURN || Node->Type == AST_YIELD || Node->Type == AST_BREAK || Node->Type == AST_CONTINUE) {
 						FoundReturn = true;
 						break;
 					}
@@ -1839,7 +1839,7 @@ u32 AnalyzeAtom(checker *Checker, node *Expr)
 					}
 				}
 				if (!FoundReturn) {
-					RaiseError(false, *Expr->ErrorInfo, "Missing yield or return in `or` expression block");
+					RaiseError(false, *Expr->ErrorInfo, "`or` block needs to exit with one of the following: yield, return, continue, break.");
 				}
 				if (Expr->Or.LastYieldNode && Expr->Or.ResultT != Basic_error) {
 					Expr->Or.ResultT = TypeCheckAndPromote(Checker, Expr->ErrorInfo, ExpectYieldT, Expr->Or.ResultT, nullptr, Expr->Or.LastYieldNode, "or expected a yield of type %s, but got type %s.");

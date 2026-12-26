@@ -1985,6 +1985,10 @@ slice<u32> GetGenericPart(u32 Resolved, u32 GenericID)
 		} break;
 		case TypeKind_Struct:
 		{
+			split s1 = SplitAt(G->Struct.Name, '<');
+			split s2 = SplitAt(T->Struct.Name, '<');
+			if (s1.first != s2.first)
+				return SliceFromConst({(u32)Basic_error});
 			Result = SliceFromConst({Resolved});
 		} break;
 		case TypeKind_Function:

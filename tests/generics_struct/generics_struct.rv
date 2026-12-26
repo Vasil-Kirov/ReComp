@@ -66,8 +66,8 @@ main :: fn() -> i32 {
 		stack = make_stack(Scope),
 	};
 	push(&scope_stack.stack, Scope { value = 42 });
-	popped := unwrap(pop(&scope_stack.stack));
+	popped := pop(&scope_stack.stack) or { return 1; };
 	#assert popped.value == 42;
 
-	return sum - 65 - (unwrap(pop(&s)) - unwrap(pop(&s)) - dequeue(&q) - 5);
+	return sum - 65 - (pop(&s) or { return 1; } - pop(&s) or { return 1; } - dequeue(&q) - 5);
 }

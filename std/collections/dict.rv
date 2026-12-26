@@ -33,6 +33,13 @@ make_dict :: fn(T: type, alloc: *mem.Allocator, default: T, initial_cap := 32, s
 	return dict, true;
 }
 
+free_dict :: fn(dict: Dict<$T>) {
+	dict := dict;
+	mem.destroy_slice(&dict.ctrl, dict.alloc);
+	mem.destroy_slice(&dict.keys, dict.alloc);
+	mem.destroy_slice(&dict.data, dict.alloc);
+}
+
 dict_add :: fn(dict: *Dict<$T>, key: string, item: T) -> bool {
 	if (dict.used + 1) * 10 > dict.capacity * 8 {
 		if !dict_rehash(dict)

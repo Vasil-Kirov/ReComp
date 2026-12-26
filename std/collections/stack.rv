@@ -41,11 +41,11 @@ pop :: fn(s: *Stack<$t>) -> (t, bool) {
 	return nothing, false;
 }
 
-peek :: fn(s: *Stack<$t>) -> (t, bool) {
+peek :: fn(s: *Stack<$t>, n := 0) -> (t, bool) {
 	using s;
 
 	if top > 0
-		return data[top-1], true;
+		return data[top-(n+1)], true;
 	nothing: t;
 	return nothing, false;
 }

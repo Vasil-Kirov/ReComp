@@ -1427,7 +1427,8 @@ void AnalyzeFunctionBody(checker *Checker, dynamic<node *> &Body, node *FnNode, 
 	{
 		if(FunctionType->Function.Returns.Count != 0)
 		{
-			RaiseError(false, *Body[Body.Count-1]->ErrorInfo, "Missing a return statement in function that returns a type");
+			u32 T = ReturnsToType(FunctionType->Function.Returns);
+			RaiseError(false, *Body[Body.Count-1]->ErrorInfo, "Missing a return statement in function that returns %s", GetTypeName(T));
 		}
 		Body.Push(MakeReturn(Body[Body.Count-1]->ErrorInfo, NULL));
 	}

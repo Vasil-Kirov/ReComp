@@ -1,0 +1,49 @@
+module queue;
+
+#import mem;
+
+Queue :: struct<T>
+{
+	data: []T,
+	front: int,
+	size: int,
+	capacity: int,
+	alloc: *mem.Allocator,
+};
+
+make_queue :: fn(t: type, capacity: int, alloc: *mem.Allocator = null) -> Queue<t> {
+	if alloc == null
+		alloc = &mem.temp_alloc;
+	data, ok := mem.make_slice(t, capacity, alloc); #assert ok; // @TODO: remove assert
+	return Queue<t> {
+		data = data,
+		front = 0,
+		size = 0,
+		capacity = capacity,
+		alloc = alloc,
+	};
+}
+
+enqueue :: fn(q: *Queue<$t>, elem: t) {
+	using q;
+	data[(front + size) % capacity] = elem;
+	size += 1;
+}
+
+dequeue :: fn(q: *Queue<$t>) -> t {
+	using q;
+ 	#assert size > 0;
+	result := data[front];
+	front = (front + 1) % capacity;
+	size -= 1;
+	return result;
+}
+
+free_queue :: fn(q: *Queue<$t>) {
+	using q;
+	mem.destroy_slice(&data, alloc);
+	front = 0;
+	size = 0;
+	capacity = 0;
+}
+

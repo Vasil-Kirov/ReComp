@@ -1,0 +1,47 @@
+module func;
+
+#import mem;
+
+
+map :: fn(l: []$T, f: fn(x: T) -> $V, alloc: *mem.Allocator) -> []V {
+	arr, ok := mem.make_slice(V, l.count, alloc);
+	if !ok
+		return .{};
+
+	for i, it in l {
+		arr[i] = f(it);
+	}
+	return arr;
+}
+
+filter :: fn(l: []$T, f: fn(x: T) -> bool, alloc: *mem.Allocator) -> []T {
+	arr, ok := mem.make_slice(T, l.count, alloc);
+	if !ok
+		return .{};
+
+	at := 0;
+	for it in l {
+		if f(it) arr[at++] = it;
+	}
+	return arr[:at];
+}
+
+contains :: fn(l: []$T, x: T) -> bool {
+	for it in l {
+		if it == x return true;
+	}
+	return false;
+}
+
+sort :: fn(l: []$T, cmp: fn(a: T, b: T) -> bool) {
+	l := l;
+	for i := 0; i < len(l); ++i {
+		for j := i+1; j < len(l); ++j {
+			if !cmp(l[i], l[j]) {
+				l[i], l[j] = (l[j], l[i]);
+			}
+		}
+	}
+}
+
+

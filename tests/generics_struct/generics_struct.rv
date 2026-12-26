@@ -1,6 +1,7 @@
 module main
 
-_ :: #import "collections.rv";
+_ :: #import "collections/stack.rv";
+_ :: #import "collections/queue.rv";
 _ :: #import mem;
 
 Scope :: struct {
@@ -55,6 +56,7 @@ main :: fn() -> i32 {
 	q := make_queue(i32, 3);
 	enqueue(&q, 5);
 	enqueue(&q, 15);
+
 	s := make_stack(i32);
 	push(&s, 10);
 	push(&s, 20);

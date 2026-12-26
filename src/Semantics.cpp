@@ -411,7 +411,10 @@ u32 FillFunctionArgumentType(checker *Checker, node *Arg, b32 Error, b32 *OutAut
 	}
 	else
 	{
-		return GetTypeFromTypeNode(Checker, Arg->Var.TypeNode, Error, OutAutoDef);
+		u32 Flags = GetType_NoFlag;
+		if (Error)
+			Flags |= GetType_Error;
+		return GetTypeFromTypeNode(Checker, Arg->Var.TypeNode, Flags, OutAutoDef);
 	}
 }
 
@@ -547,10 +550,12 @@ u32 FindTypeNoNamespaceImport(checker *Checker, const string *Name)
 }
 
 static thread_local bool ErrorOnFoundGeneric = false;
-u32 GetTypeFromTypeNode(checker *Checker, node *TypeNode, b32 Error, b32 *OutAutoDef)
+u32 GetTypeFromTypeNode(checker *Checker, node *TypeNode, u32 Flags, b32 *OutAutoDef)
 {
 	if(TypeNode == NULL)
 		return Basic_error;
+
+	bool Error = (Flags & GetType_Error) != 0;
 
 	switch(TypeNode->Type)
 	{
@@ -576,11 +581,23 @@ u32 GetTypeFromTypeNode(checker *Checker, node *TypeNode, b32 Error, b32 *OutAut
 				RaiseError(false, *TypeNode->ErrorInfo, "Type \"%s\" is not defined", Name->Data);
 				return Basic_error;
 			}
+
+			const type *T = GetType(Type);
+			if ((Flags & GetType_AllowUnresolvedGenericStruct) == 0) {
+				if (T->Kind == TypeKind_Struct && (T->Struct.Flags & StructFlag_Generic) != 0) {
+					const char *Plural  = "arguments";
+					if (T->Struct.GenericArguments.Count == 1)
+						Plural  = "argument";
+					if ((Flags & GetType_Error) != 0)
+						RaiseError(false, *TypeNode->ErrorInfo, "Struct requires %d %s, but none were provided.",T->Struct.GenericArguments.Count, Plural);
+					return Basic_error;
+				}
+			}
 			return Type;
 		} break;
 		case AST_GENSTRUCTTYPE:
 		{
-			u32 StructTIdx = GetTypeFromTypeNode(Checker, TypeNode->GenericStructType.ID, false, OutAutoDef);
+			u32 StructTIdx = GetTypeFromTypeNode(Checker, TypeNode->GenericStructType.ID, Flags | GetType_AllowUnresolvedGenericStruct, OutAutoDef);
 			if(StructTIdx == Basic_error)
 			{
 				if(!Error)
@@ -598,12 +615,22 @@ u32 GetTypeFromTypeNode(checker *Checker, node *TypeNode, b32 Error, b32 *OutAut
 				RaiseError(false, *TypeNode->ErrorInfo, "Expected a generic struct type for generic arguments, instead got %s", GetTypeName(StructT));
 				return Basic_error;
 			}
+			if (TypeNode->GenericStructType.Args.Count != StructT->Struct.GenericArguments.Count)
+			{
+				if(!Error)
+					return Basic_error;
+				const char *Plural  = "arguments";
+				if (StructT->Struct.GenericArguments.Count == 1)
+					Plural  = "argument";
+				RaiseError(false, *TypeNode->ErrorInfo, "Expeceted %d generic %s, got %d instead", StructT->Struct.GenericArguments.Count, Plural, TypeNode->GenericStructType.Args.Count);
+				return Basic_error;
+			}
 			dynamic<struct_generic_argument> GenArgs = {};
 			int ArgCount = 0;
 			For(TypeNode->GenericStructType.Args)
 			{
 				b32 IsAutoDefine = false;
-				u32 T = GetTypeFromTypeNode(Checker, *it, Error, &IsAutoDefine);
+				u32 T = GetTypeFromTypeNode(Checker, *it, Flags, &IsAutoDefine);
 				if(OutAutoDef)
 					*OutAutoDef = *OutAutoDef || IsAutoDefine;
 
@@ -616,17 +643,7 @@ u32 GetTypeFromTypeNode(checker *Checker, node *TypeNode, b32 Error, b32 *OutAut
 					RaiseError(false, *(*it)->ErrorInfo, "Unknown type in generic argument list");
 					return Basic_error;
 				}
-				if(ArgCount < StructT->Struct.GenericArguments.Count)
-				{
-					GenArgs.Push(struct_generic_argument{StructT->Struct.GenericArguments[ArgCount++].Name, T, (bool)IsAutoDefine});
-				}
-				else
-				{
-					if(!Error)
-						return Basic_error;
-					RaiseError(false, *TypeNode->ErrorInfo, "Expeceted %d generic arguments, got %d instead", StructT->Struct.GenericArguments.Count, ArgCount);
-					return Basic_error;
-				}
+				GenArgs.Push(struct_generic_argument{StructT->Struct.GenericArguments[ArgCount++].Name, T, (bool)IsAutoDefine});
 			}
 
 			slice<struct_generic_argument> ArgsS = SliceFromArray(GenArgs);
@@ -636,14 +653,14 @@ u32 GetTypeFromTypeNode(checker *Checker, node *TypeNode, b32 Error, b32 *OutAut
 		{
 			if(TypeNode->PointerType.Pointed == NULL)
 				return GetPointerTo(INVALID_TYPE, TypeNode->PointerType.Flags);
-			u32 Pointed = GetTypeFromTypeNode(Checker, TypeNode->PointerType.Pointed, Error, OutAutoDef);
+			u32 Pointed = GetTypeFromTypeNode(Checker, TypeNode->PointerType.Pointed, Flags, OutAutoDef);
 			if(TypeNode->PointerType.Pointed != NULL && Pointed == Basic_error)
 				return Basic_error;
 			return GetPointerTo(Pointed, TypeNode->PointerType.Flags);
 		} break;
 		case AST_ARRAYTYPE:
 		{
-			u32 MemberType = GetTypeFromTypeNode(Checker, TypeNode->ArrayType.Type, Error, OutAutoDef);
+			u32 MemberType = GetTypeFromTypeNode(Checker, TypeNode->ArrayType.Type, Flags, OutAutoDef);
 			if(MemberType == Basic_error)
 				return Basic_error;
 			if(TypeNode->ArrayType.Expression)
@@ -690,7 +707,7 @@ u32 GetTypeFromTypeNode(checker *Checker, node *TypeNode, b32 Error, b32 *OutAut
 			}
 			if(Operand->Type != AST_ID)
 			{
-				u32 Type = GetTypeFromTypeNode(Checker, Operand, Error, OutAutoDef);
+				u32 Type = GetTypeFromTypeNode(Checker, Operand, Flags, OutAutoDef);
 				if(Type != Basic_error)
 				{
 					if(GetType(Type)->Kind != TypeKind_Enum)
@@ -796,7 +813,7 @@ u32 GetTypeFromTypeNode(checker *Checker, node *TypeNode, b32 Error, b32 *OutAut
 			{
 				if(TypeNode->Unary.Operand == NULL)
 					return GetPointerTo(INVALID_TYPE);
-				u32 Pointed = GetTypeFromTypeNode(Checker, TypeNode->Unary.Operand, Error, OutAutoDef);
+				u32 Pointed = GetTypeFromTypeNode(Checker, TypeNode->Unary.Operand, Flags, OutAutoDef);
 				if(Pointed == Basic_error)
 				{
 #if 0
@@ -810,7 +827,7 @@ u32 GetTypeFromTypeNode(checker *Checker, node *TypeNode, b32 Error, b32 *OutAut
 			}
 			else if(TypeNode->Unary.Op == '?')
 			{
-				u32 Pointer = GetTypeFromTypeNode(Checker, TypeNode->Unary.Operand, Error, OutAutoDef);
+				u32 Pointer = GetTypeFromTypeNode(Checker, TypeNode->Unary.Operand, Flags, OutAutoDef);
 				if(Pointer == Basic_error)
 				{
 #if 0
@@ -1110,7 +1127,7 @@ u32 CreateFunctionType(checker *Checker, node *FnNode, bool Error, b32 *OutAutoD
 	bool NeedToAddGeneric = false;
 	for(int I = 0; I < Function.ArgCount; ++I)
 	{
-		u32 T = GetTypeFromTypeNode(Checker, FnNode->Fn.Args[I]->Var.TypeNode, false, OutAutoDef);
+		u32 T = GetTypeFromTypeNode(Checker, FnNode->Fn.Args[I]->Var.TypeNode, 0, OutAutoDef);
 		if(T == Basic_error)
 		{
 			NeedToAddGeneric = true;
@@ -1121,7 +1138,7 @@ u32 CreateFunctionType(checker *Checker, node *FnNode, bool Error, b32 *OutAutoD
 	{
 		For(FnNode->Fn.ReturnTypes)
 		{
-			u32 T = GetTypeFromTypeNode(Checker, *it, false, OutAutoDef);
+			u32 T = GetTypeFromTypeNode(Checker, *it, 0, OutAutoDef);
 			if(T == Basic_error)
 			{
 				NeedToAddGeneric = true;
@@ -1167,7 +1184,10 @@ u32 CreateFunctionType(checker *Checker, node *FnNode, bool Error, b32 *OutAutoD
 		array<u32> Returns = array<u32>(FnNode->Fn.ReturnTypes.Count);
 		ForArray(Idx, FnNode->Fn.ReturnTypes)
 		{
-			Returns[Idx] = GetTypeFromTypeNode(Checker, FnNode->Fn.ReturnTypes[Idx], Error, OutAutoDef);
+			u32 Flags = 0;
+			if (Error)
+				Flags |= GetType_Error;
+			Returns[Idx] = GetTypeFromTypeNode(Checker, FnNode->Fn.ReturnTypes[Idx], Flags, OutAutoDef);
 			if (IsGeneric(Returns[Idx]))
 			{
 				FnNode->Fn.Flags |= SymbolFlag_Generic;
@@ -4009,7 +4029,7 @@ u32 AnalyzeDeclerations(checker *Checker, node *Node, b32 NoAdd = false)
 	}
 	else
 	{
-		if(Type == Basic_error)
+		if(Type == Basic_error && Node->Decl.Type == nullptr)
 		{
 			RaiseError(false, *Node->ErrorInfo, "Expected either type or expression in variable declaration");
 		}
@@ -5231,7 +5251,7 @@ void AnalyzeSimpleGlobalVariables(checker *Checker, slice<node *> Nodes)
 				continue;
 			if(Node->Decl.Type)
 			{
-				u32 T = GetTypeFromTypeNode(Checker, Node->Decl.Type, false);
+				u32 T = GetTypeFromTypeNode(Checker, Node->Decl.Type, 0);
 				if(T == Basic_error)
 					continue;
 			}
@@ -5421,20 +5441,20 @@ void AnalyzeForUserDefinedTypes(checker *Checker, slice<node *> Nodes, bool Repo
 		if(Nodes[I]->Type == AST_DECL)
 		{
 			node *Node = Nodes[I];
-			bool ErrorOnInvalidType = false;
+			u32 GetTypeFlags = 0;
 			if(Node->Decl.Type && Node->Decl.Type->Type == AST_ID)
 			{
-				u32 T = GetTypeFromTypeNode(Checker, Node->Decl.Type, false);
+				u32 T = GetTypeFromTypeNode(Checker, Node->Decl.Type, 0);
 				if(T != Basic_type)
 					continue;
 
-				ErrorOnInvalidType = ReportErrors;
+				GetTypeFlags = ReportErrors ? GetType_Error : 0;
 			}
 
 			if(Node->Decl.LHS->Type != AST_ID)
 				continue;
 
-			u32 T = GetTypeFromTypeNode(Checker, Node->Decl.Expression, ErrorOnInvalidType);
+			u32 T = GetTypeFromTypeNode(Checker, Node->Decl.Expression, GetTypeFlags);
 			if(T == Basic_error)
 				continue;
 

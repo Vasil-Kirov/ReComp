@@ -65,6 +65,13 @@ struct checker
 	string File;
 };
 
+enum get_type_from_node_flags: u32
+{
+	GetType_NoFlag = 0x0,
+	GetType_Error  = 0x1,
+	GetType_AllowUnresolvedGenericStruct = 0x2,
+};
+
 void AddFunctionToModule(checker *Checker, node *FnNode);
 node *FindFunction(checker *Checker, string *Name);
 void AnalyzeNode(checker *Checker, node *Node);
@@ -90,7 +97,7 @@ u32 AnalyzeBooleanExpression(checker *Checker, node **NodePtr);
 u32 AnalyzeStructDeclaration(checker *Checker, node *Node);
 bool CheckIntrinsic(string Name);
 symbol *FindSymbolFromNode(checker *Checker, node *Node, module **OutModule = NULL);
-u32 GetTypeFromTypeNode(checker *Checker, node *TypeNode, b32 Error=true, b32 *OutIsAutoDefineGeneric=NULL);
+u32 GetTypeFromTypeNode(checker *Checker, node *TypeNode, u32 Flags = GetType_Error, b32 *OutIsAutoDefineGeneric=NULL);
 void FillUntypedStack(checker *Checker, u32 Type);
 void AnalyzeFunctionBody(checker *Checker, dynamic<node *> &Body, node *FnNode, u32 FunctionTypeIdx, node *ScopeNode = NULL);
 symbol *CreateFunctionSymbol(checker *Checker, node *Node);

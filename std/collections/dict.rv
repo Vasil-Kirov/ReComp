@@ -1,0 +1,10 @@
+module dict;
+
+
+key :: struct<T> {
+	hash: u32,
+	n: T,
+}
+
+
+

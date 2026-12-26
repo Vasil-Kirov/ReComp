@@ -485,3 +485,36 @@ format_float :: fn(ft: type, b: *Builder, num: ft, round_at: i32) {
     }
 }
 
+UTF8Iter :: struct {
+	s: string,
+	at: int,
+}
+
+utf8_iterator :: fn(s: string) -> UTF8Iter {
+	return .{s, 0};
+}
+
+utf8_step :: fn(iter: UTF8Iter) -> (UTF8Iter, bool) {
+	iter := iter;
+	if iter.at >= len(iter.s)
+		return .{}, false;
+	iter.at += get_codepoint_size(iter.s.data + iter.at);
+	if iter.at >= len(iter.s)
+		return .{}, false;
+	return iter, true;
+}
+
+utf8_step_back :: fn(iter: UTF8Iter) -> (UTF8Iter, bool) {
+	iter := iter;
+	if iter.at <= 0
+		return .{}, false;
+	iter.at -= get_codepoint_size(iter.s.data + iter.at);
+	if iter.at < 0
+		return .{}, false;
+	return iter, true;
+}
+
+utf8_read :: fn(iter: UTF8Iter) -> u32 {
+	return deref(iter.s.data + iter.at);
+}
+

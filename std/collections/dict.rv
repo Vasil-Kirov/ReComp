@@ -1,10 +1,186 @@
 module dict;
 
+#import mem;
 
-key :: struct<T> {
+Key :: struct {
 	hash: u32,
-	n: T,
+	n: string,
+}
+
+Dict :: struct<T> {
+	ctrl: []u8,
+	keys: []Key,
+	data: []T,
+	used: int,
+	default: T,
+	capacity: int,
+	seed: u32,
+	alloc: *mem.Allocator,
+}
+
+make_dict :: fn(T: type, alloc: *mem.Allocator, default: T, initial_cap := 32, seed: u32 = 980346) -> (Dict<T>, bool) {
+	_ := T;
+
+	if initial_cap == 0
+		initial_cap = 32;
+
+	dict: Dict<T>;
+	dict.default = default;
+	dict.seed = seed;
+	dict.alloc = alloc;
+	if !dict_alloc_cap_(&dict, initial_cap)
+		return dict, false;
+	return dict, true;
+}
+
+dict_add :: fn(dict: *Dict<$T>, key: string, item: T) -> bool {
+	if (dict.used + 1) * 10 > dict.capacity * 8 {
+		if !dict_rehash(dict)
+			return false;
+	}
+	hash := murmur3_32(key as []u8, dict.seed);
+	return dict_add_(dict, key, hash, item);
+}
+
+dict_get :: fn(dict: *Dict<$T>, key: string) -> T{
+	item := dict_get_unstable_ptr(dict, key);
+	if item
+		return *item;
+	return dict.default;
+}
+
+dict_contains :: fn(dict: *Dict<$T>, key: string) -> bool {
+	return dict_get_unstable_ptr(dict, key) != null;
+}
+
+dict_get_unstable_ptr :: fn(dict: *Dict<$T>, key: string) -> ?*T {
+	hash := murmur3_32(key as []u8, dict.seed);
+
+	mask := dict.capacity as uint - 1;
+	idx  := hash as uint & mask;
+	start := idx;
+	for {
+		it := &dict.keys[idx];
+		if dict.ctrl[idx] & 0b1 == 0 {
+			return null;;
+		} else if it.hash == hash && it.n == key {
+			return &dict.data[idx];
+		}
+
+		idx = (idx + 1) & mask;
+		if idx == start
+			break;
+	}
+	return null;
+}
+
+dict_rehash :: fn(dict: *Dict<$T>) -> bool {
+	old_ctrl := dict.ctrl;
+	old_keys := dict.keys;
+	old_data := dict.data;
+
+	if !dict_alloc_cap_(dict, dict.capacity * 2)
+		return false;
+	for idx := 0; idx < len(old_keys); ++idx {
+		if old_ctrl[idx] & 0b1 {
+			dict_add_(dict, old_keys[idx].n, old_keys[idx].hash, old_data[idx]);
+		}
+	}
+
+	mem.destroy_slice(&old_ctrl, dict.alloc);
+	mem.destroy_slice(&old_keys, dict.alloc);
+	mem.destroy_slice(&old_data, dict.alloc);
+	return true;
+}
+
+murmur3_32 :: fn(key: []u8, seed: u32) -> u32 {
+	return murmur3_32_(key.data, len(key) as uint, seed);
+}
+
+#private
+
+dict_alloc_cap_ :: fn(dict: *Dict<$T>, new_cap: int) -> bool {
+	ctrl := mem.make_slice(u8, new_cap, dict.alloc) or { return false; };
+	keys := mem.make_slice(Key, new_cap, dict.alloc) or {
+		mem.destroy_slice(&ctrl, dict.alloc);
+		return false;
+	};
+	data := mem.make_slice(T, new_cap, dict.alloc) or {
+		mem.destroy_slice(&ctrl, dict.alloc);
+		mem.destroy_slice(&keys, dict.alloc);
+		return false;
+	};
+	dict.ctrl = ctrl;
+	dict.keys = keys;
+	dict.data = data;
+	dict.capacity = new_cap;
+	return true;
+}
+
+dict_add_ :: fn(dict: *Dict<$T>, key: string, hash: u32, item: T) -> bool {
+	mask := dict.capacity as uint - 1;
+	idx  := hash as uint & mask;
+	start := idx;
+	for {
+		it := &dict.keys[idx];
+		if dict.ctrl[idx] & 0b1 == 0 {
+			break;
+		} else if it.hash == hash && it.n == key {
+			return false;
+		}
+
+		idx = (idx + 1) & mask;
+		if idx == start
+			break;
+	}
+	if dict.ctrl[idx] & 0b1 != 0
+		return false;
+	dict.keys[idx] = .{hash, key};
+	dict.data[idx] = item;
+	dict.ctrl[idx] |= 0b1;
+	dict.used++;
+	return true;
 }
 
 
+// @Note: Stolen from wikipedia implementations of murmur3
+murmur_32_scramble :: fn(k: u32) -> u32 {
+	k *= 0xcc9e2d51;
+	k = (k << 15) | (k >> 17);
+	k *= 0x1b873593;
+	return k;
+}
+
+murmur3_32_ :: fn(key: *u8, len: uint, seed: u32) -> u32 {
+	h: u32 = seed;
+	k: u32;
+	/* Read in groups of 4. */
+	for i := len >> 2; i != 0; i-- {
+		// Here is a source of differing results across endiannesses.
+		// A swap here has no effects on hash properties though.
+		memcpy(&k, key, size_of(u32));
+		key += size_of(u32);
+		h ^= murmur_32_scramble(k);
+		h = (h << 13) | (h >> 19);
+		h = h * 5 + 0xe6546b64;
+	}
+	/* Read the rest. */
+	k = 0;
+	for i := len & 3; i != 0; i-- {
+		k <<= 8;
+		k |= key[i - 1];
+	}
+	// A swap is *not* necessary here because the preceding loop already
+	// places the low bytes in the low places according to whatever endianness
+	// we use. Swaps only apply when the memory is copied in a chunk.
+	h ^= murmur_32_scramble(k);
+	/* Finalize. */
+	h ^= len as u32;
+	h ^= h >> 16;
+	h *= 0x85ebca6b;
+	h ^= h >> 13;
+	h *= 0xc2b2ae35;
+	h ^= h >> 16;
+	return h;
+}
 

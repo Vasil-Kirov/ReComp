@@ -467,8 +467,10 @@ format_float :: fn(ft: type, b: *Builder, num: ft, round_at: i32) {
 			tmp /= 10;
 			digits_copy -= 1;
 		}
-		for i in digits_copy {
-			builder_append_u8(b, '0');
+		if digits_copy > 0 {
+			for i in digits_copy {
+				builder_append_u8(b, '0');
+			}
 		}
 
         format_int(b, (frac_part * round_at) as int);

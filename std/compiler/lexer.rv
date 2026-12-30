@@ -17,6 +17,11 @@ Token :: struct {
     type: TokenType,
 }
 
+LexerFlags :: enum: u32 {
+	KeepWhitespace     = 0b01,
+	CharLitsAreStrings = 0b10,
+}
+
 Lexer :: struct {
     alloc: *Allocator,
     keywords: []Keyword,
@@ -25,7 +30,7 @@ Lexer :: struct {
     end: *u8,
 	last_location: Location,
     location: Location,
-	keep_whitespace: bool,
+	flags: LexerFlags,
 }
 
 Keyword :: struct {
@@ -42,6 +47,8 @@ State :: enum {
 	SpecialNumber,
 	Operator,
 	Whitespace,
+	MultiLineComment,
+	SingleLineComment,
 	// @TODO: comments and raw strings
 }
 
@@ -81,7 +88,9 @@ lex_string :: fn(lexer: *Lexer, text: string, alloc: *Allocator, start: Location
 
 	state := State.Default;
 	token := Token {};
+
 	found_digit_dot := false;
+	multiline_depth := 0;
 
     for lexer.at <= lexer.end {
 		next := state;
@@ -94,7 +103,7 @@ lex_string :: fn(lexer: *Lexer, text: string, alloc: *Allocator, start: Location
 		switch state {
 			case .Default: {
 				if is_space(c) {
-					if lexer.keep_whitespace {
+					if lexer.flags & .KeepWhitespace != 0 {
 						switch c {
 							case '\n': {
 								next = .Whitespace;
@@ -118,7 +127,7 @@ lex_string :: fn(lexer: *Lexer, text: string, alloc: *Allocator, start: Location
 					next = .Identifier;
 					token = start_token(.ID, at, location);
 				}
-				else if c == '"' {
+				else if c == '"' || (c == '\'' && lexer.flags & .CharLitsAreStrings != 0) {
 					next = .String;
 					token = start_token(.String, at, location);
 				}
@@ -126,9 +135,38 @@ lex_string :: fn(lexer: *Lexer, text: string, alloc: *Allocator, start: Location
 					next = .CharLit;
 					token = start_token(.Char, at, location);
 				}
+				else if c == '/' && peek_char(lexer, 1) == '*' {
+					multiline_depth = 1;
+					next = .MultiLineComment;
+					advance(lexer);
+				}
+				else if c == '/' && peek_char(lexer, 1) == '/' {
+					next = .SingleLineComment;
+					advance(lexer);
+				}
 				else {
 					next = .Operator;
 					token = start_token(.Unknown, at, location);
+				}
+			}
+
+			case .SingleLineComment: {
+				if c == '\n' {
+					next = .Default;
+				}
+			}
+
+			case .MultiLineComment: {
+				if c == '/' && peek_char(lexer, 1) == '*' {
+					multiline_depth++;
+					advance(lexer);
+				}
+				else if c == '*' && peek_char(lexer, 1) == '/' {
+					multiline_depth--;
+					advance(lexer);
+				}
+				if multiline_depth == 0 {
+					next = .Default;
 				}
 			}
 
@@ -158,6 +196,8 @@ lex_string :: fn(lexer: *Lexer, text: string, alloc: *Allocator, start: Location
 								finish_token = true;
 							}
 						}
+					} else {
+						finish_token = true;
 					}
 				}
 				else {
@@ -183,7 +223,7 @@ lex_string :: fn(lexer: *Lexer, text: string, alloc: *Allocator, start: Location
 				}
 			}
 			case .String: {
-				if c == '"' {
+				if c == '"' || (c == '\'' && lexer.flags & .CharLitsAreStrings != 0) {
 					advance(lexer);
 					finish_token = true;
 				}
@@ -265,6 +305,9 @@ lex_string :: fn(lexer: *Lexer, text: string, alloc: *Allocator, start: Location
 				if found
 					finished.type = keyword.type;
 			}
+			if finished.type == .String {
+				finished.str = finished.str[1:];
+			}
 
 			array.add(&result, finished);
 		}
@@ -293,7 +336,7 @@ add_keyword :: fn(lexer: *Lexer, word: string, type: TokenType) {
     array.add(&lexer.keywords, Keyword {id = word, type = type});
 }
 
-make_lexer :: fn(alloc: *Allocator, keep_whitespace_tokens: bool = false) -> Lexer {
+make_lexer :: fn(alloc: *Allocator, flags: LexerFlags = 0) -> Lexer {
     empty_string := "";
 
     return Lexer {
@@ -302,8 +345,12 @@ make_lexer :: fn(alloc: *Allocator, keep_whitespace_tokens: bool = false) -> Lex
 		start = empty_string.data,
         at = empty_string.data,
         end = empty_string.data,
-		keep_whitespace = keep_whitespace_tokens,
+		flags = flags,
     };
+}
+
+free_lexer :: fn(l: *Lexer) {
+	array.free(&l.keywords);
 }
 
 add_compiler_keywords :: fn(lexer: *Lexer) {

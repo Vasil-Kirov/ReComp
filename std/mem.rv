@@ -62,8 +62,12 @@ make_slice :: fn (T: type, count: int, alloc: *Allocator, fl := #file_location) 
     return res, true;
 }
 
-make_type :: fn (T: type, alloc: *Allocator, fl := #file_location) -> ?*T {
+make_type :: fn(T: type, alloc: *Allocator, fl := #file_location) -> ?*T {
     return alloc.alloc(size_of T, alloc, fl) as ?*T;
+}
+
+destroy_type :: fn(it: ?*$T, alloc: *Allocator, fl := #file_location) {
+	alloc.free(it, alloc, fl);
 }
 
 destroy_slice :: fn(slice: *[]$T, alloc: *Allocator) {

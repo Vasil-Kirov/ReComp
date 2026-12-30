@@ -18,6 +18,23 @@ Dict :: struct<T> {
 	alloc: *mem.Allocator,
 }
 
+dict_iterator :: fn(dict: *Dict<$T>, it: *?*T) -> (T, bool) #nocheck {
+	idx := 0;
+	if *it != null {
+		idx = *it - &dict.data[0];
+		++idx;
+	}
+	for idx < dict.capacity && dict.ctrl[idx] & 1 == 0 {
+		++idx;
+	}
+	r: T;
+	if idx < dict.capacity {
+		r = dict.data[idx];
+		*it = &dict.data[idx];
+	}
+	return r, idx < dict.capacity;
+}
+
 make_dict :: fn(T: type, alloc: *mem.Allocator, default: T, initial_cap := 32, seed: u32 = 980346) -> (Dict<T>, bool) {
 	_ := T;
 

@@ -90,9 +90,32 @@ make_tracking_alloc :: fn(alloc: *Allocator) -> (Allocator, bool) {
 	}, true;
 }
 
+destroy_tracking_alloc :: fn(this: *Allocator) {
+	data := this.data or {
+		return;
+	};
+	ctx := cast(*TrackContext, data);
+	ctx.internal_alloc.free(ctx, ctx.internal_alloc);
+}
+
 track_alloc_print :: fn(this: *Allocator) #nocheck {
 	data := this.data or {
 		return;
+	};
+	ctx := cast(*TrackContext, data);
+	size := track_alloc_size_allocated(this);
+	println("Total size not freed: %\n", size);
+	node := ctx.head;
+	for node {
+		println("\t% (%) <- %(%:%)", node.ptr, node.size, node.from.file, node.from.line, node.from.chr);
+		node = node.next;
+	}
+
+}
+
+track_alloc_size_allocated :: fn(this: *Allocator) -> int #nocheck {
+	data := this.data or {
+		return 0;
 	};
 	ctx := cast(*TrackContext, data);
 	node := ctx.head;
@@ -101,12 +124,6 @@ track_alloc_print :: fn(this: *Allocator) #nocheck {
 		size += node.size;
 		node = node.next;
 	}
-	println("Total size not freed: %\n", size);
-	node = ctx.head;
-	for node {
-		println("\t% (%) <- %(%:%)", node.ptr, node.size, node.from.file, node.from.line, node.from.chr);
-		node = node.next;
-	}
-
+	return size;
 }
 

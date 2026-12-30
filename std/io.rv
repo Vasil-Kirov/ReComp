@@ -24,6 +24,11 @@ StreamError :: enum {
 	EOF,
 }
 
+PrintFlags :: enum: u8 {
+	None = 0b0,
+	Hex  = 0b1,
+}
+
 Stream :: struct {
 	func: *fn(stream_data: ?*void, op: StreamOp, p: []u8) -> (int, StreamError),
 	data: ?*void,
@@ -310,6 +315,8 @@ print_type_with_formatter :: fn(b: *Builder, c: u32, arg: Arg) {
             builder_append_u32(b, c);
 	} else if c == '\\' || c == '`' {
         print_type(b, arg);
+	} else if c == 'x' {
+        print_type(b, arg, .Hex);
     } else {
         print_type(b, arg);
 		if c != 0 && !is_digit(c)
@@ -317,7 +324,7 @@ print_type_with_formatter :: fn(b: *Builder, c: u32, arg: Arg) {
     }
 }
 
-print_type :: fn(b: *Builder, arg: base.Arg) {
+print_type :: fn(b: *Builder, arg: base.Arg, flags: PrintFlags = 0) {
     t := type_info(arg.t);
     switch t.kind {
         case base.TypeKind.Invalid: {
@@ -344,43 +351,73 @@ print_type :: fn(b: *Builder, arg: base.Arg) {
             //}
             else if basic.kind == BasicKind.U8  {
                 num: uint = *cast(*u8, arg.val);
-                format_uint(b, num);
+				if flags & .Hex
+					format_hex(b, num);
+				else
+					format_uint(b, num);
             }
             else if basic.kind == BasicKind.U16 {
                 num: uint = *cast(*u16, arg.val);
-                format_uint(b, num);
-            }
+				if flags & .Hex
+					format_hex(b, num);
+				else
+					format_uint(b, num);
+			}
             else if basic.kind == BasicKind.U32 {
                 num: uint = *cast(*u32, arg.val);
-                format_uint(b, num);
+				if flags & .Hex
+					format_hex(b, num);
+				else
+					format_uint(b, num);
             }
             else if basic.kind == BasicKind.U64 {
                 num: uint = cast(uint, *cast(*u64, arg.val));
-                format_uint(b, num);
+				if flags & .Hex
+					format_hex(b, num);
+				else
+					format_uint(b, num);
             }
             else if basic.kind == BasicKind.I8  {
                 num: int = *cast(*i8, arg.val);
-                format_int(b, num);
+				if flags & .Hex
+					format_hex(b, num as uint);
+				else
+					format_int(b, num);
             }
             else if basic.kind == BasicKind.I16 {
                 num: int = *cast(*i16, arg.val);
-                format_int(b, num);
+				if flags & .Hex
+					format_hex(b, num as uint);
+				else
+					format_int(b, num);
             }
             else if basic.kind == BasicKind.I32 {
                 num: int = *cast(*i32, arg.val);
-                format_int(b, num);
+				if flags & .Hex
+					format_hex(b, num as uint);
+				else
+					format_int(b, num);
             }
             else if basic.kind == BasicKind.I64 {
                 num: int = cast(int, *cast(*i64, arg.val));
-                format_int(b, num);
+				if flags & .Hex
+					format_hex(b, num as uint);
+				else
+					format_int(b, num);
             }
             else if basic.kind == BasicKind.Int {
                 num: int = *cast(*int, arg.val);
-                format_int(b, num);
+				if flags & .Hex
+					format_hex(b, num as uint);
+				else
+					format_int(b, num);
             }
             else if basic.kind == BasicKind.Uint {
                 num: uint = *cast(*uint, arg.val);
-                format_uint(b, num);
+				if flags & .Hex
+					format_hex(b, num);
+				else
+					format_uint(b, num);
             }
             else if basic.kind == BasicKind.F32 {
                 num := *cast(*f32, arg.val);
@@ -417,7 +454,7 @@ print_type :: fn(b: *Builder, arg: base.Arg) {
                 };
                 mem_arg.t = m.t;
 
-                print_type(b, mem_arg);
+                print_type(b, mem_arg, flags);
                 if n + 1 != st.members.count {
                     builder_append(b, ", ");
                 }
@@ -426,7 +463,7 @@ print_type :: fn(b: *Builder, arg: base.Arg) {
         }
         case TypeKind.Pointer: {
 			num: uint = *cast(*uint, arg.val);
-	 		format_uint(b, num);
+	 		format_hex(b, num);
         }
         case TypeKind.Array: {
             at := t.t.array;
@@ -439,7 +476,7 @@ print_type :: fn(b: *Builder, arg: base.Arg) {
             elem := arg.val as *u8;
             for i in at.member_count {
                 if i != 0 builder_append(b, ", ");
-                print_type(b, .{at.t, elem});
+                print_type(b, .{at.t, elem}, flags);
                 elem += size;
             }
             builder_append(b, " }");
@@ -455,7 +492,7 @@ print_type :: fn(b: *Builder, arg: base.Arg) {
 
 			for i in count {
 				if i != 0 builder_append(b, ", ");
-				print_type(b, .{st.t, data});
+				print_type(b, .{st.t, data}, flags);
 				data += size;
 			}
 			builder_append(b, " }");

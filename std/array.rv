@@ -8,11 +8,11 @@ Header :: struct {
     allocator: mem.Allocator,
 }
 
-create :: fn(T: type, allocator: *mem.Allocator, reserve := 0) -> []T {
+create :: fn(T: type, allocator: *mem.Allocator, reserve := 0, fl := #file_location) -> []T {
 	initial_capacity := 8;
 	if reserve != 0
 		initial_capacity = reserve;
-    ptr: ?*Header = allocator.alloc(initial_capacity * size_of T + size_of Header, allocator);
+    ptr: ?*Header = allocator.alloc(initial_capacity * size_of T + size_of Header, allocator, fl);
     if ptr == null {
 		panic("Allocation for array.create() failed!\n");
         return []T{};
@@ -31,12 +31,12 @@ capacity :: fn(arr: []$T) -> int {
 	return header.capacity;
 }
 
-add :: fn(arg_arr: *[]$T, item: T) {
+add :: fn(arg_arr: *[]$T, item: T, fl := #file_location) {
     arr := arg_arr;
     header := cast(*Header, arr.data) - 1;
     if arr.count >= header.capacity {
         new_capacity := header.capacity * 2;
-        ptr: ?*Header = header.allocator.alloc(new_capacity * size_of T + size_of Header, &header.allocator);
+        ptr: ?*Header = header.allocator.alloc(new_capacity * size_of T + size_of Header, &header.allocator, fl);
 		if ptr == null {
 			#assert "Failed to allocate memory for dynamic array";
 			return;

@@ -6,6 +6,13 @@ align_to :: fn(x: $T, align: T) -> T {
 	return x + (align - rem);
 }
 
+has_basic_type :: fn(t: type, flag: BasicFlag) -> bool {
+	ti := type_info t;
+	if ti.kind != .Basic
+		return false;
+	return ti.t.basic.flags & flag != 0;
+}
+
 get_struct_members :: fn(t: type) -> []StructMember {
 	ti := type_info t;
 	if ti.kind != .Struct

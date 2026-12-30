@@ -356,11 +356,33 @@ index :: fn(s: string, idx: int) -> u32 {
     return deref(p);
 }
 
+format_hex :: fn(b: *Builder, num: uint) {
+	hex_table :: []u8 {'0', '1', '2', '3', '4', '5', '6', '7', '8', '9', 'A', 'B', 'C', 'D', 'E', 'F'};
+
+	builder_append(b, "0x");
+	if num == 0 {
+		builder_append_u32(b, '0');
+		return;
+	}
+    count := 0;
+    temp: [256]u8;
+    for num > 0 {
+        digit := num % 16;
+        num /= 16;
+        temp[count] = hex_table[digit];
+        count += 1;
+    }
+
+    for i in count {
+        builder_append_u32(b, temp[count - i - 1]);
+    }
+}
+
 format_uint :: fn(b: *Builder, num_in: uint) {
-    temp := [256]u32{};
+    temp := [256]u8{};
     num := num_in;
     if num == 0 {
-        builder_append_u32(b, '0');
+        builder_append_u8(b, '0');
         return;
     }
 
@@ -369,12 +391,12 @@ format_uint :: fn(b: *Builder, num_in: uint) {
         digit := num % 10;
         num /= 10;
         c := '0' + digit;
-        temp[count] = c as u32;
+        temp[count] = c as u8;
         count += 1;
     }
 
     for i in count {
-        builder_append_u32(b, temp[count - i - 1]);
+        builder_append_u8(b, temp[count - i - 1]);
     }
 }
 

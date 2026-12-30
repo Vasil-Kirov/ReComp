@@ -4,12 +4,23 @@ module misc;
 #import os;
 #import mem;
 #import str;
+#import intrin;
 
 ReadError :: enum {
 	Ok,
 	CantOpenFile,
 	OOM,
 	ReadFailed,
+}
+
+assert_eq :: fn(a: $T, b: T, fl := #file_location) {
+	#if AssertsEnabled {
+		if (a != b) {
+			println("--- Assertion Failed --- \n%(%:%): % != %", fl.file, fl.line, fl.chr, a, b);
+			intrin.debug_break();
+
+		}
+	}
 }
 
 read_entire_file :: fn(name: string, alloc: *mem.Allocator) -> ([]u8, ReadError) {

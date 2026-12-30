@@ -221,6 +221,9 @@ va_list :: struct { /* Platform specific :))) */ }
 va_start :: fn(*va_list) #intrinsic;
 va_end :: fn(*va_list) #intrinsic;
 
+__internal_get_temporary :: fn() -> *void #link="mem.get_temp";
+__internal_destroy_arena :: fn(*void) #link="mem.destroy_arena";
+
 #if NoMain
 {}
 #elif LIBC
@@ -232,6 +235,7 @@ va_end :: fn(*va_list) #intrinsic;
 		_ := argv;
 		_ := envp;
 	    res := main();
+		__internal_destroy_arena(__internal_get_temporary());
 	
 	    return res as c_int;
 	}
@@ -247,6 +251,7 @@ va_end :: fn(*va_list) #intrinsic;
 	entry :: fn #link="_start"() #no_return {
 	    res := main();
 		os.exit(res as int);
+		__internal_destroy_arena(__internal_get_temporary());
 	}
 }
 

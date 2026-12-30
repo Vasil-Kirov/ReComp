@@ -353,6 +353,7 @@ u32 GetTypeForMultiReturn(slice<u32> Returns)
 	NewT->Struct.Name = Lookup;
 	NewT->Struct.Members = SliceFromArray(Members);
 	NewT->Struct.Flags = StructFlag_FnReturn | GenericFlag;
+	NewT->Struct.SubType = INVALID_TYPE;
 
 	return AddType(NewT);
 }

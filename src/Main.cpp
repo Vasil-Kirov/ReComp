@@ -513,6 +513,10 @@ main(int ArgCount, char *Args[])
 					}
 				}
 
+				if ((g_CompileFlags & CF_DisableAssert) == 0) {
+					ConfigIDs.Push(STR_LIT("AssertsEnabled"));
+				}
+
 				if(Info->Link.Count > 0)
 				{
 					auto ArgsOr = Split(MakeString(Info->Link.Data, Info->Link.Count), ' ', true, true);

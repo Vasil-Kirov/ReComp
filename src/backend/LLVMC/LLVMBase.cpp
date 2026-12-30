@@ -2037,6 +2037,13 @@ void RCGenerateFile(module *M, b32 OutputBC, compile_info *Info, const std::unor
 				Gen.fn = Functions[Name];
 				Assert(Gen.fn);
 
+				DEBUG_RUN(
+						{
+						LLVMAttributeRef fp = LLVMCreateStringAttribute(Gen.ctx, "frame-pointer", 13, "all", 3);
+						LLVMAddAttributeAtIndex(Gen.fn, LLVMAttributeFunctionIndex, fp);
+						}
+				);
+
 #if 0
 				const char *cpu = LLVMGetTargetMachineCPU(ThreadMachine);
 				const char *features = LLVMGetTargetMachineFeatureString(ThreadMachine);

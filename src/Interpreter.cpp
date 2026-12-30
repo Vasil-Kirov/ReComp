@@ -2553,9 +2553,11 @@ interpret_result Run(interpreter *VM, slice<basic_block> OptionalBlocks, slice<v
 			{
 				auto LHS = VM->Registers.GetValue(I.Left);
 				auto RHS = VM->Registers.GetValue(I.Right);
+				const type *T = GetType(I.Type);
+				Assert(T->Kind == TypeKind_Pointer);
 				value Value = {};
 				Value.Type = I.Type;
-				Value.ptr = (void *)((u8 *)LHS->ptr - (u8 *)RHS->ptr);
+				Value.ptr = (void *)(((u8 *)LHS->ptr - (u8 *)RHS->ptr) / GetTypeSize(T->Pointer.Pointed));
 				VM->Registers.AddValue(I.Result, Value);
 			} break;
 			case OP_CONSTINT:

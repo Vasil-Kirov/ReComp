@@ -232,12 +232,12 @@ __internal_destroy_arena :: fn(*void) #link="mem.destroy_arena";
 	main :: fn #link="main.main"() -> i32;
 	
 	entry :: fn #link="main"(argc: i32, argv: **u8, envp: **u8) -> c_int {
-		_ := argc;
-		_ := argv;
 		_ := envp;
+		need_to_free_args := false;
 		if argc > 0 {
 			ptr := os.alloc(argc * size_of string, .Reserve | .Commit, .Read | .Write);
 			if ptr {
+				need_to_free_args = true;
 				argp := ptr as *string;
 				for idx in argc {
 					len := 0;
@@ -248,7 +248,12 @@ __internal_destroy_arena :: fn(*void) #link="mem.destroy_arena";
 				os.args = argp[:argc];
 			}
 		}
+
 	    res := main();
+
+		if need_to_free_args {
+			os.free(os.args.data);
+		}
 		__internal_destroy_arena(__internal_get_temporary());
 	
 	    return res as c_int;

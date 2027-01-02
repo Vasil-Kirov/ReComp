@@ -56,11 +56,13 @@ typedef SSIZE_T ssize_t;
 
 #if defined(DEBUG)
 #define Assert(expression) do { if(!(expression)) { LERROR("--- INTERNAL COMPILER ERROR ---\nAssertion Failed: %s\nFile: %s\nFunction %s\nLine: %d", #expression,\
-		__FILE__, __FUNCTION__, __LINE__); PrintStacktrace(); PlatformClearSignalHandler(); BREAK; __builtin_trap(); } }while(0)
+		__FILE__, __FUNCTION__, __LINE__); PrintStacktrace(); PlatformClearSignalHandler(); BREAK; __builtin_debugtrap(); } }while(0)
 #define unreachable { Assert(false); __builtin_unreachable(); }
+#define TRAP { __builtin_debugtrap(); }
 #else 
 #define Assert(expression) ((void)0)
 #define unreachable { __builtin_unreachable(); }
+#define TRAP { (void)0; }
 #endif
 
 #define HAS_FLAG(x, f) (((x) & f) != 0)

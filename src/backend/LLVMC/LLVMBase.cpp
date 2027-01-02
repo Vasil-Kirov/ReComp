@@ -297,7 +297,7 @@ LLVMValueRef FromPtr(generator *gen, u32 TIdx, void *Ptr)
 				case Basic_auto:
 				case Basic_module:
 				case Basic_error:
-				Assert(false);
+				unreachable;
 			}
 		} break;
 		case TypeKind_Vector:
@@ -322,10 +322,10 @@ LLVMValueRef FromPtr(generator *gen, u32 TIdx, void *Ptr)
 					{
 						LLVMValueRef Elems[4] = {};
 
-						VEC4 v = {.v = _mm_load_ps((float *)Ptr)};
+						float *v = (float *)Ptr;
 						for(int i = 0; i < T->Vector.ElementCount; ++i)
 						{
-							Elems[i] = LLVMConstReal(LLVMFloatTypeInContext(gen->ctx), v.e[i]);
+							Elems[i] = LLVMConstReal(LLVMFloatTypeInContext(gen->ctx), v[i]);
 						}
 						return LLVMConstVector(Elems, T->Vector.ElementCount);
 					}
@@ -347,10 +347,10 @@ LLVMValueRef FromPtr(generator *gen, u32 TIdx, void *Ptr)
 					{
 						LLVMValueRef Elems[4] = {};
 
-						IVEC4 v = {.v = _mm_load_si128((__m128i *)Ptr)};
+						i32 *v = (i32 *)Ptr;
 						for(int i = 0; i < T->Vector.ElementCount; ++i)
 						{
-							Elems[i] = LLVMConstInt(LLVMInt32TypeInContext(gen->ctx), v.e[i], true);
+							Elems[i] = LLVMConstInt(LLVMInt32TypeInContext(gen->ctx), v[i], true);
 						}
 						return LLVMConstVector(Elems, T->Vector.ElementCount);
 					}

@@ -1408,6 +1408,10 @@ void AnalyzeFunctionBody(checker *Checker, dynamic<node *> &Body, node *FnNode, 
 	if(FnNode->Fn.AlreadyAnalyzed)
 		return;
 
+	if(FnNode->Fn.Name && *FnNode->Fn.Name == STR_LIT("__compiler_break")) {
+		TRAP
+	}
+
 	auto WasScope = Checker->Scope;
 	Checker->Scope = {};
 
@@ -1590,6 +1594,21 @@ void AnalyzeReturn(checker *Checker, u32 RetType, node **ExprIn, const error_inf
 		else if(Type->Struct.Members.Count != Checker->CurrentFnReturnTypeIdx.Count)
 		{
 			RaiseError(false, *erri, "Function expects %d values to be returned but %d were provided", Checker->CurrentFnReturnTypeIdx.Count, Type->Struct.Members.Count);
+		}
+		for (int Idx = 0; Idx < Checker->CurrentFnReturnTypeIdx.Count; ++Idx)
+		{
+			const type *Expected = GetType(Return->Struct.Members[Idx].Type);
+			const type *Given = GetType(Type->Struct.Members[Idx].Type);
+			if(!IsTypeCompatible(Expected, Given, nullptr, true))
+			{
+				RaiseError(false, *erri, "Return expression #%d does not match function return type!\n"
+						"Expected: %s\n"
+						"Got: %s",
+						Idx+1,
+						GetTypeName(Expected),
+						GetTypeName(Given));
+				return;
+			}
 		}
 		return;
 	}

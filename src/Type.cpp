@@ -1006,9 +1006,15 @@ b32 IsTypeCompatible(const type *Left, const type *Right, const type **Potential
 	{
 		Assert(HasErroredOut());
 		if(!IsErrorT(Left))
-			*PotentialPromotion = Left;
+		{
+			if (PotentialPromotion)
+				*PotentialPromotion = Left;
+		}
 		if(!IsErrorT(Right))
-			*PotentialPromotion = Right;
+		{
+			if (PotentialPromotion)
+				*PotentialPromotion = Right;
+		}
 		return true;
 	}
 	if(Left->Kind == TypeKind_Generic || Right->Kind == TypeKind_Generic)
@@ -1020,8 +1026,12 @@ b32 IsTypeCompatible(const type *Left, const type *Right, const type **Potential
 
 	if(Left->Kind == TypeKind_Pointer && HasBasicFlag(Right, BasicFlag_Integer))
 	{
-		*PotentialPromotion = Left;
-		return true;
+		if (PotentialPromotion)
+		{
+			*PotentialPromotion = Left;
+			return true;
+		}
+		return false;
 	}
 	if(Left->Kind == TypeKind_Function || Right->Kind == TypeKind_Function)
 	{
@@ -1062,6 +1072,8 @@ b32 IsTypeCompatible(const type *Left, const type *Right, const type **Potential
 			const type *RightT = GetType(Right->Array.Type);
 			if(IsUntyped(RightT))
 			{
+				if (!PotentialPromotion)
+					return false;
 				*PotentialPromotion = Left;
 			}
 			else if(!TypesMustMatch(LeftT, RightT))

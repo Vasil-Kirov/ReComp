@@ -1338,6 +1338,8 @@ bool UnusedVarWalker(node *Node, void *Arg)
 			{
 				for (node *it : Node->Decl.LHS->List.Nodes)
 				{
+					if (it->Type == AST_ERROR)
+						return false;
 					Assert(it->Type == AST_ID);
 					if (*it->ID.Name != "_")
 						Track->VarStack.Peek().Add(*it->ID.Name, {false, false, it->ErrorInfo});
@@ -2019,6 +2021,9 @@ u32 AnalyzeAtom(checker *Checker, node *Expr)
 			int At = 0;
 			for(node *Arg : Args)
 			{
+				if (Arg->Type == AST_ERROR)
+					goto AnalyzeAtomEnd;
+
 				Assert(Arg->Type == AST_ID);
 				if(FnT->Function.Args[At] == Basic_error)
 					goto AnalyzeAtomEnd;
@@ -3052,6 +3057,11 @@ u32 AnalyzeAtom(checker *Checker, node *Expr)
 			Expr->Selector.SubIndex = -1;
 			if(TypeIdx == Basic_module)
 			{
+				if (Expr->Selector.Operand->Type == AST_ERROR)
+				{
+					Result = Basic_error;
+					break;
+				}
 				Assert(Expr->Selector.Operand->Type == AST_ID);
 				module *M = NULL;
 				symbol *s = FindSymbolFromNode(Checker, Expr, &M);

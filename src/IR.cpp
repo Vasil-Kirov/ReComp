@@ -4405,7 +4405,6 @@ void GlobalLevelIR(ir *IR, node *Node, slice<import> Imported, module *Module)
 		case AST_DECL:
 		{
 			function FakeFn = GenerateFakeFunctionForGlobalExpression(Node->Decl.Expression, Module, Imported, Node);
-
 			Assert(Node->Decl.LHS->Type == AST_ID);
 			const string *Name = Node->Decl.LHS->ID.Name;
 			const symbol *Sym = Module->Globals[*Name];

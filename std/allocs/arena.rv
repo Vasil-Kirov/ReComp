@@ -58,8 +58,8 @@ arena_alloc_chunk :: fn(size: int) -> ?*ArenaContext {
 		return null;
 
 	ctx_size := addr_align16(size_of ArenaContext) as int;
-	mem, ok := os.alloc(size + ctx_size, .Reserve | .Commit, .Read | .Write);
-	if !ok
+	mem := os.alloc(size + ctx_size, .Reserve | .Commit, .Read | .Write);
+	if !mem
 		return null;
 
 	ctx := mem as *ArenaContext;

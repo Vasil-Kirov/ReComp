@@ -211,7 +211,7 @@ AllocCtx :: struct {
 }
 #public
 
-alloc :: fn(size: int, flags: AllocationFlags, perms: AllocationPerms) -> (?*, bool) {
+alloc :: fn(size: int, flags: AllocationFlags, perms: AllocationPerms) -> ?* {
 	// @TODO:
 	_ := flags;
 
@@ -227,9 +227,9 @@ alloc :: fn(size: int, flags: AllocationFlags, perms: AllocationPerms) -> (?*, b
 
 	ctx := mmap(size + size_of AllocCtx, rwx, mmap_flags) as *AllocCtx;
 	if !ctx
-		return null, false;
+		return null;
 	ctx.size = size as u64;
-	return (ctx + 1), true;
+	return (ctx + 1);
 }
 
 free :: fn(ptr: ?*) {

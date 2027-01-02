@@ -44,3 +44,5 @@ FileOpenFlags :: enum
 	#import "os_unix.rv"
 }
 
+args: []string;
+

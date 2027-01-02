@@ -76,11 +76,9 @@ destroy_slice :: fn(slice: *[]$T, alloc: *Allocator) {
 }
 
 generic_alloc :: fn(size: int, *Allocator, FileLocation) -> ?* {
-    ptr, ok := os.alloc(size, .Reserve | .Commit, .Read | .Write);
-	if !ok
-		return null;
+    ptr := os.alloc(size, .Reserve | .Commit, .Read | .Write);
 	if ptr != null
-		set(?ptr, 0, size);
+		set(ptr, 0, size);
     
 	return ptr;
 }

@@ -51,7 +51,7 @@ list_files :: fn(dir_: string, callback: fn(data: *ListFileData, arg: ?*) -> boo
 	return false;
 }
 
-alloc :: fn(size: int, flags: AllocationFlags, perms: AllocationPerms) -> (?*, bool) {
+alloc :: fn(size: int, flags: AllocationFlags, perms: AllocationPerms) -> ?* {
 	rwx: MMapFlags = .Anon;
 	if perms == .None
 		rwx |= .NoAccess;
@@ -68,12 +68,12 @@ alloc :: fn(size: int, flags: AllocationFlags, perms: AllocationPerms) -> (?*, b
 	else if perms == .Write | .Read | .Exec
 		rwx |= .ReadWrite | .Execute;
 	else
-		return null, false;
+		return null;
 
 	p := mmap(size, rwx, -1);
 	if p
-		return p, true;
-	return null, false;
+		return p;
+	return null;
 }
 
 free :: fn(ptr: ?*) {

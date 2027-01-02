@@ -228,12 +228,26 @@ __internal_destroy_arena :: fn(*void) #link="mem.destroy_arena";
 {}
 #elif LIBC
 {
+	#import os;
 	main :: fn #link="main.main"() -> i32;
 	
 	entry :: fn #link="main"(argc: i32, argv: **u8, envp: **u8) -> c_int {
 		_ := argc;
 		_ := argv;
 		_ := envp;
+		if argc > 0 {
+			ptr := os.alloc(argc * size_of string, .Reserve | .Commit, .Read | .Write);
+			if ptr {
+				argp := ptr as *string;
+				for idx in argc {
+					len := 0;
+					for argv[idx][len] != 0
+						len++;
+					argp[idx] = argv[idx][:len] as string;
+				}
+				os.args = argp[:argc];
+			}
+		}
 	    res := main();
 		__internal_destroy_arena(__internal_get_temporary());
 	

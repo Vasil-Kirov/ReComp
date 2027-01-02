@@ -167,7 +167,7 @@ list_files :: fn(dir_: string, callback: fn(data: *ListFileData, arg: ?*) -> boo
 	return true;
 }
 
-alloc :: fn(size: int, flags: AllocationFlags, perms: AllocationPerms) -> (?*, bool) {
+alloc :: fn(size: int, flags: AllocationFlags, perms: AllocationPerms) -> ?* {
 	pass := 0 as u32;
 	rwx := 0 as u32;
 	if flags & .Reserve {
@@ -191,12 +191,12 @@ alloc :: fn(size: int, flags: AllocationFlags, perms: AllocationPerms) -> (?*, b
 	else if perms == .Write | .Read | .Exec
 		rwx |= PAGE_EXECUTE_READWRITE as u32;
 	else
-		return null, false;
+		return null;
 
 	p := VirtualAlloc(null, size as uint, pass, rwx);
 	if p
-		return p, true;
-	return null, false;
+		return p;
+	return null;
 }
 
 free :: fn(ptr: ?*) {
